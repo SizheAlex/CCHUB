@@ -1,0 +1,5 @@
+# Copy this file to cchub.properties in the repository root.
+# Optional integrations. Leave unused values blank.
+DOUBAN_API_KEY=
+PIXABAY_KEY=
+KTCP_HISTORY_KEY=

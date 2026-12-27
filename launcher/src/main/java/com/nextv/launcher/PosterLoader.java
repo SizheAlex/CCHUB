@@ -1,0 +1,441 @@
+package com.nextv.launcher;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.LruCache;
+import android.view.View;
+import android.widget.ImageView;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+
+/** Downloads a poster URL onto a card. A late result is dropped if the card has moved on. */
+final class PosterLoader {
+    private static final int MAX_EDGE = 360;
+    /**
+     * LIFO 队列：最近请求的（也就是用户正看着的）卡片先加载，滚过去的排后面。
+     * 固定 3 线程避免一个慢图床把所有线程占满后正常海报也得排队。
+     */
+    private static final ExecutorService EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(
+            3, 3, 30L, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingDeque<Runnable>() {
+                @Override
+                public boolean offer(Runnable runnable) {
+                    return offerFirst(runnable);
+                }
+            });
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(48);
+    private static final LruCache<String, Bitmap> BACKDROP_CACHE = new LruCache<String, Bitmap>(4);
+    /** 最近失败过的 URL → 失败时刻。FAIL_TTL 内不再重试，坏链接不会在每次滚动时反复请求。 */
+    private static final LruCache<String, Long> FAILED = new LruCache<String, Long>(128);
+    private static final long FAIL_TTL = 5L * 60L * 1000L;
+
+    private PosterLoader() {
+    }
+
+    interface Ready {
+        void onReady(Bitmap bitmap);
+    }
+
+    static void loadBitmap(final View host, final String picture, final Ready ready) {
+        loadBitmap(host, picture, MAX_EDGE, 2000000, ready);
+    }
+
+    static void loadBitmap(final View host, final String picture, final int maxEdge, final int maxBytes,
+                           final Ready ready) {
+        if (host == null || picture == null || picture.length() == 0 || ready == null) {
+            return;
+        }
+        Bitmap cached;
+        synchronized (CACHE) {
+            cached = CACHE.get(picture);
+        }
+        if (cached != null && !cached.isRecycled()
+                && Math.max(cached.getWidth(), cached.getHeight()) + 8 >= maxEdge) {
+            ready.onReady(cached);
+            return;
+        }
+        if (recentlyFailed(picture)) {
+            return;
+        }
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Bitmap bitmap = fetch(picture, maxEdge, maxBytes);
+                if (bitmap == null) {
+                    noteFailure(picture);
+                    return;
+                }
+                synchronized (CACHE) {
+                    keepLarger(picture, bitmap);
+                }
+                host.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        ready.onReady(bitmap);
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * 片库和搜索要的是最终显示尺寸的圆角海报。裁切和 clipPath 放在加载线程，
+     * 主线程只收已经烘焙好的图，避免海报陆续到达时把换焦动画卡住。
+     */
+    static void loadFace(final View host, final String picture, final int maxEdge, final int maxBytes,
+                         final int width, final int height, final float radius, final Ready ready) {
+        if (host == null || picture == null || picture.length() == 0 || ready == null) {
+            return;
+        }
+        Bitmap cached;
+        synchronized (CACHE) {
+            cached = CACHE.get(picture);
+        }
+        if (cached != null && !cached.isRecycled()
+                && Math.max(cached.getWidth(), cached.getHeight()) + 8 >= maxEdge) {
+            bakeFace(host, cached, width, height, radius, ready);
+            return;
+        }
+        if (recentlyFailed(picture)) {
+            return;
+        }
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap bitmap = fetch(picture, maxEdge, maxBytes);
+                if (bitmap == null) {
+                    noteFailure(picture);
+                    return;
+                }
+                synchronized (CACHE) {
+                    keepLarger(picture, bitmap);
+                }
+                Bitmap source;
+                synchronized (CACHE) {
+                    source = CACHE.get(picture);
+                }
+                if (source == null || source.isRecycled()) {
+                    source = bitmap;
+                }
+                deliverFace(host, source, width, height, radius, ready);
+            }
+        });
+    }
+
+    private static void bakeFace(final View host, final Bitmap source, final int width, final int height,
+                                 final float radius, final Ready ready) {
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                deliverFace(host, source, width, height, radius, ready);
+            }
+        });
+    }
+
+    private static void deliverFace(final View host, Bitmap source, int width, int height,
+                                    float radius, final Ready ready) {
+        final Bitmap face = PosterFace.cover(source, width, height, radius);
+        host.post(new Runnable() {
+            @Override
+            public void run() {
+                ready.onReady(face);
+            }
+        });
+    }
+
+    static void load(final ImageView view, final String picture) {
+        view.setTag(picture);
+        Bitmap cached;
+        synchronized (CACHE) {
+            cached = CACHE.get(picture);
+        }
+        if (cached != null && !cached.isRecycled()) {
+            view.setImageBitmap(cached);
+            view.setVisibility(ImageView.VISIBLE);
+            return;
+        }
+        view.setImageDrawable(null);
+        view.setVisibility(ImageView.GONE);
+        if (recentlyFailed(picture)) {
+            return;
+        }
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Bitmap bitmap = fetch(picture, MAX_EDGE, 2000000);
+                if (bitmap == null) {
+                    noteFailure(picture);
+                    return;
+                }
+                synchronized (CACHE) {
+                    keepLarger(picture, bitmap);
+                }
+                view.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!picture.equals(view.getTag())) {
+                            return;
+                        }
+                        view.setImageBitmap(bitmap);
+                        view.setVisibility(ImageView.VISIBLE);
+                    }
+                });
+            }
+        });
+    }
+
+    static void loadBackdropBitmap(final View host, final String picture, final Ready ready) {
+        if (host == null || picture == null || picture.length() == 0 || ready == null) {
+            return;
+        }
+        Bitmap cached;
+        synchronized (BACKDROP_CACHE) {
+            cached = BACKDROP_CACHE.get(picture);
+        }
+        if (cached != null && !cached.isRecycled()) {
+            ready.onReady(cached);
+            return;
+        }
+        if (recentlyFailed(picture)) {
+            ready.onReady(null);
+            return;
+        }
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Bitmap bitmap = fetch(picture, 1920, 5000000);
+                if (bitmap == null) {
+                    noteFailure(picture);
+                } else {
+                    synchronized (BACKDROP_CACHE) {
+                        BACKDROP_CACHE.put(picture, bitmap);
+                    }
+                }
+                host.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        ready.onReady(bitmap);
+                    }
+                });
+            }
+        });
+    }
+
+    static void loadBackdrop(final ImageView view, final String picture, final Runnable ready) {
+        view.setTag(picture);
+        Bitmap cached;
+        synchronized (BACKDROP_CACHE) {
+            cached = BACKDROP_CACHE.get(picture);
+        }
+        if (cached != null && !cached.isRecycled()) {
+            view.setImageBitmap(cached);
+            view.post(ready);
+            return;
+        }
+        if (recentlyFailed(picture)) {
+            return;
+        }
+        EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Bitmap bitmap = fetch(picture, 1920, 5000000);
+                if (bitmap == null) {
+                    noteFailure(picture);
+                    return;
+                }
+                synchronized (BACKDROP_CACHE) {
+                    BACKDROP_CACHE.put(picture, bitmap);
+                }
+                view.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!picture.equals(view.getTag())) {
+                            return;
+                        }
+                        view.setImageBitmap(bitmap);
+                        ready.run();
+                    }
+                });
+            }
+        });
+    }
+
+    private static boolean recentlyFailed(String url) {
+        Long at;
+        synchronized (FAILED) {
+            at = FAILED.get(url);
+        }
+        return at != null && System.currentTimeMillis() - at < FAIL_TTL;
+    }
+
+    private static void noteFailure(String url) {
+        synchronized (FAILED) {
+            FAILED.put(url, System.currentTimeMillis());
+        }
+    }
+
+    /** 在调用线程里直接取一张图，不进缓存也不排队。 */
+    static Bitmap fetchNow(String picture, int maxEdge) {
+        if (picture == null || picture.length() == 0) {
+            return null;
+        }
+        return fetch(picture, maxEdge, 3000000);
+    }
+
+    private static Bitmap fetch(String raw) {
+        return fetch(raw, MAX_EDGE, 2000000);
+    }
+
+    private static Bitmap fetch(String raw, int maxEdge, int maxBytes) {
+        HttpURLConnection connection = null;
+        try {
+            String url = raw;
+            String referer = null;
+            String agent = null;
+            int marker = url.indexOf('@');
+            if (marker > 0) {
+                String extra = url.substring(marker + 1);
+                url = url.substring(0, marker);
+                referer = field(extra, "Referer");
+                agent = field(extra, "User-Agent");
+            }
+            if (url.length() == 0 || url.startsWith("data:")) {
+                return null;
+            }
+            if (url.startsWith("/")) {
+                return decodeFile(url, maxEdge);
+            }
+            if (referer == null && url.contains("doubanio.com")) {
+                referer = "https://movie.douban.com/";
+            }
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(12000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", agent != null ? agent
+                    : "Mozilla/5.0 (Linux; Android 9) AppleWebKit/537.36 Chrome/91.0.4472.120 Mobile Safari/537.36");
+            if (referer != null) {
+                connection.setRequestProperty("Referer", referer);
+            }
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                Notice.info(Notice.ART, "poster " + code + " " + url);
+                return null;
+            }
+            InputStream input = connection.getInputStream();
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int total = 0;
+            int read;
+            while ((read = input.read(chunk)) != -1 && total < maxBytes) {
+                buffer.write(chunk, 0, read);
+                total += read;
+            }
+            input.close();
+            byte[] bytes = buffer.toByteArray();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPreferredConfig = Bitmap.Config.RGB_565;
+            options.inSampleSize = sample(bounds.outWidth, bounds.outHeight, maxEdge);
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        } catch (Exception exception) {
+            Notice.warn(Notice.ART, "poster failed " + exception.getClass().getSimpleName());
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    static boolean save(String picture, java.io.File destination) {
+        Bitmap bitmap = fetch(picture, 1280, 4000000);
+        if (bitmap == null) {
+            return false;
+        }
+        java.io.File parent = destination.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            return false;
+        }
+        java.io.File temporary = new java.io.File(destination.getAbsolutePath() + ".part");
+        java.io.FileOutputStream output = null;
+        try {
+            output = new java.io.FileOutputStream(temporary);
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 86, output)) {
+                return false;
+            }
+            output.close();
+            output = null;
+            if (destination.exists() && !destination.delete()) {
+                return false;
+            }
+            return temporary.renameTo(destination);
+        } catch (Exception exception) {
+            Notice.warn(Notice.ART, "poster save " + exception.getClass().getSimpleName());
+            return false;
+        } finally {
+            if (output != null) {
+                try {
+                    output.close();
+                } catch (Exception ignored) {
+                }
+            }
+            if (!bitmap.isRecycled()) {
+                bitmap.recycle();
+            }
+            if (temporary.exists() && !destination.exists()) {
+                temporary.delete();
+            }
+        }
+    }
+
+    private static Bitmap decodeFile(String path, int maxEdge) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return null;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        options.inSampleSize = sample(bounds.outWidth, bounds.outHeight, maxEdge);
+        return BitmapFactory.decodeFile(path, options);
+    }
+
+    private static String field(String extra, String name) {
+        String token = name + "=";
+        int start = extra.indexOf(token);
+        if (start < 0) {
+            return null;
+        }
+        start += token.length();
+        int end = extra.indexOf('@', start);
+        String value = end < 0 ? extra.substring(start) : extra.substring(start, end);
+        return value.length() == 0 ? null : value;
+    }
+
+    private static void keepLarger(String picture, Bitmap bitmap) {
+        Bitmap have = CACHE.get(picture);
+        if (have != null && !have.isRecycled()
+                && Math.max(have.getWidth(), have.getHeight())
+                > Math.max(bitmap.getWidth(), bitmap.getHeight())) {
+            return;
+        }
+        CACHE.put(picture, bitmap);
+    }
+
+    private static int sample(int width, int height, int maxEdge) {
+        int longest = Math.max(width, height);
+        int sample = 1;
+        while (longest / (sample * 2) >= maxEdge && sample < 16) {
+            sample *= 2;
+        }
+        return sample;
+    }
+}
