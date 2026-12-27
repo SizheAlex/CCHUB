@@ -114,15 +114,14 @@ public class StorageTest {
     // ---- SourceConfig ----
 
     @Test
-    public void sourceConfig_defaultsToPresetAndTrims() {
-        String preset = SourceConfig.url(context);
-        assertTrue(preset.startsWith("http"));
+    public void sourceConfig_defaultsToEmptyAndTrims() {
+        assertEquals("", SourceConfig.url(context));
         SourceConfig.save(context, "  https://x/cfg.json  ");
         assertEquals("https://x/cfg.json", SourceConfig.url(context));
         SourceConfig.save(context, "   ");
-        assertEquals("清空后回到预设", preset, SourceConfig.url(context));
+        assertEquals("", SourceConfig.url(context));
         SourceConfig.save(context, null);
-        assertEquals(preset, SourceConfig.url(context));
+        assertEquals("", SourceConfig.url(context));
     }
 
     // ---- QuarkAccount ----

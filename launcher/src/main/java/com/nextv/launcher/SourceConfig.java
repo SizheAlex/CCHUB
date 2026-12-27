@@ -6,17 +6,13 @@ import android.content.Context;
 final class SourceConfig {
     private static final String PREF = "source";
     private static final String URL = "url";
-    private static final String PRESET = "http://9280.kstore.vip/newwex.json";
 
     private SourceConfig() {
     }
 
     static String url(Context context) {
-        String stored = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(URL, PRESET);
-        if (stored == null || stored.trim().length() == 0) {
-            return PRESET;
-        }
-        return stored.trim();
+        String stored = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(URL, "");
+        return stored == null ? "" : stored.trim();
     }
 
     static void save(Context context, String url) {
