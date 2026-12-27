@@ -101,6 +101,9 @@ final class CardRail {
     /** 横滑过程中标题不改宽度、不跑字幕，避免每帧重绘标题。 */
     private boolean rowMoving;
     private int rowFocus;
+    // 订阅可能有数百部影片。只为当前屏和两侧的缓冲卡创建 View。
+    private LauncherContent.Card[] shelfCards;
+    private int shelfStart;
     private final HashMap<String, Drawable> originIcons = new HashMap<String, Drawable>();
     private Bitmap cardShadow;
     private int shadowPlateW;
@@ -132,6 +135,7 @@ final class CardRail {
     }
 
     void setScore(int index, String score) {
+        index -= shelfStart;
         if (index >= 0 && index < cards.size()) {
             cards.get(index).setScore(score);
         }
@@ -141,6 +145,8 @@ final class CardRail {
         stopCardAnimator();
         recycleAll(exiting);
         recycleAll(cards);
+        shelfStart = 0;
+        shelfCards = null;
     }
 
     void showSection(LauncherContent.Section section, int focus, boolean animate, int direction) {
@@ -174,7 +180,11 @@ final class CardRail {
             recycleAll(cards);
         }
         cards.clear();
-        for (int i = 0; i < section.cards.length; i++) {
+        shelfCards = screen.shelfOpen() ? section.cards : null;
+        shelfStart = shelfCards == null ? 0 : shelfWindowStart(focus, shelfCards.length);
+        int end = shelfCards == null ? section.cards.length
+                : Math.min(section.cards.length, shelfStart + SHELF_WINDOW);
+        for (int i = shelfStart; i < end; i++) {
             cards.add(obtainCard(section.cards[i]));
         }
         assignTargets(focus);
@@ -210,7 +220,10 @@ final class CardRail {
             return;
         }
         boolean chaining = cardAnimator != null || repeat;
-        stopCardMotion();
+        stopCardMotion(animate);
+        if (shelfCards != null) {
+            moveShelfWindow(focus);
+        }
         cardGlide = chaining;
         cardUnitMs = chaining ? CARD_CHAIN_MS : CARD_MS;
         for (int i = 0; i < cards.size(); i++) {
@@ -285,29 +298,55 @@ final class CardRail {
         return screen.shelfLandscape() ? SHELF_WIDE_FOCUS_Y : SHELF_FOCUS_Y;
     }
 
+    private static final int SHELF_WINDOW = 13;
+
+    static int shelfWindowStart(int focus, int count) {
+        return Math.max(0, Math.min(focus - SHELF_WINDOW / 2, count - SHELF_WINDOW));
+    }
+
+    private void moveShelfWindow(int focus) {
+        int start = shelfWindowStart(focus, shelfCards.length);
+        if (shelfStart == start) {
+            return;
+        }
+        int end = Math.min(shelfCards.length, start + SHELF_WINDOW);
+        while (!cards.isEmpty() && shelfStart < start) {
+            recycleSlot(cards.remove(0));
+            shelfStart++;
+        }
+        while (!cards.isEmpty() && shelfStart + cards.size() > end) {
+            recycleSlot(cards.remove(cards.size() - 1));
+        }
+        if (cards.isEmpty()) {
+            shelfStart = start;
+        }
+        while (shelfStart > start) {
+            cards.add(0, obtainCard(shelfCards[--shelfStart]));
+        }
+        while (shelfStart + cards.size() < end) {
+            cards.add(obtainCard(shelfCards[shelfStart + cards.size()]));
+        }
+    }
+
     private void assignShelfTargets(int focus) {
-        float cursor = 0f;
-        float focusLocal = 0f;
+        int pitch = shelfCardW() + SHELF_GAP;
+        int extra = shelfFocusW() - shelfCardW();
+        float shift = focusShift(focus * pitch, shelfFocusW(),
+                (shelfCards.length - 1) * pitch + shelfFocusW(), SHELF_ORIGIN_X);
         for (int i = 0; i < cards.size(); i++) {
+            int index = shelfStart + i;
             CardSlot slot = cards.get(i);
-            boolean focused = i == focus;
-            slot.focused = focused;
-            slot.tw = focused ? shelfFocusW() : shelfCardW();
-            slot.th = focused ? shelfFocusH() : shelfCardH();
-            slot.ty = focused ? shelfFocusY() : shelfCardY();
-            if (focused) {
-                focusLocal = cursor;
+            slot.focused = index == focus;
+            slot.tx = index * pitch + shift + (index > focus ? extra : 0);
+            slot.tw = slot.focused ? shelfFocusW() : shelfCardW();
+            slot.th = slot.focused ? shelfFocusH() : shelfCardH();
+            slot.ty = slot.focused ? shelfFocusY() : shelfCardY();
+            if (slot.fresh) {
+                slot.snap();
+                slot.fresh = false;
             }
-            cursor += slot.tw + SHELF_GAP;
         }
-        float shift = focusShift(focusLocal, cards.get(focus).tw, cursor - SHELF_GAP, SHELF_ORIGIN_X);
-        cursor = 0f;
-        for (int i = 0; i < cards.size(); i++) {
-            CardSlot slot = cards.get(i);
-            slot.tx = cursor + shift;
-            cursor += slot.tw + SHELF_GAP;
-        }
-        cards.get(focus).raise();
+        cards.get(focus - shelfStart).raise();
     }
 
     private void assignTargets(int focus) {
@@ -315,11 +354,11 @@ final class CardRail {
         if (count == 0) {
             return;
         }
-        int safeFocus = Math.max(0, Math.min(focus, count - 1));
-        if (screen.shelfOpen()) {
-            assignShelfTargets(safeFocus);
+        if (shelfCards != null) {
+            assignShelfTargets(Math.max(0, Math.min(focus, shelfCards.length - 1)));
             return;
         }
+        int safeFocus = Math.max(0, Math.min(focus, count - 1));
         float cursor = 0f;
         float focusLocal = 0f;
         for (int i = 0; i < count; i++) {
@@ -408,13 +447,12 @@ final class CardRail {
 
     private void runCardAnimator(final long duration, final boolean horizontal) {
         cardStamp = -1L;
-        final FrameMotion motion = new FrameMotion() {
+        final FrameMotion motion = new FrameMotion(screen.shelfOpen() ? cardHost : null) {
             @Override
             boolean onFrame(long elapsedMs) {
                 float dt = cardStamp < 0L ? 0.016f : (elapsedMs - cardStamp) / 1000f;
                 cardStamp = elapsedMs;
                 float fraction = duration <= 0L ? 1f : Math.min(1f, elapsedMs / (float) duration);
-                float amount = LauncherScreen.MOTION.getInterpolation(fraction);
                 float exitMs = cardGlide ? cardUnitMs : 180f;
                 boolean moving = horizontal ? false : fraction < 1f;
                 for (int i = 0; i < exiting.size(); i++) {
@@ -455,6 +493,7 @@ final class CardRail {
 
     private CardSlot obtainCard(LauncherContent.Card card) {
         CardSlot slot = pool.isEmpty() ? new CardSlot() : pool.remove(pool.size() - 1);
+        slot.fresh = true;
         slot.bind(card);
         slot.plate.setAlpha(0f);
         slot.title.setAlpha(0f);
@@ -462,27 +501,32 @@ final class CardRail {
         return slot;
     }
 
+    private void recycleSlot(CardSlot slot) {
+        slot.park();
+        pool.add(slot);
+    }
+
     private void recycleAll(ArrayList<CardSlot> slots) {
         for (int i = 0; i < slots.size(); i++) {
-            CardSlot slot = slots.get(i);
-            slot.park();
-            pool.add(slot);
+            recycleSlot(slots.get(i));
         }
         slots.clear();
     }
 
     private void stopCardAnimator() {
-        stopCardMotion();
+        stopCardMotion(false);
     }
 
     /** 只停帧循环并收掉离场卡，避免栏目切换中途左右滑时留下半透明重影。 */
-    private void stopCardMotion() {
+    private void stopCardMotion(boolean continuing) {
         if (cardAnimator != null) {
             cardAnimator.stop();
             cardAnimator = null;
         }
         recycleAll(exiting);
-        endRowMove();
+        if (!continuing) {
+            endRowMove();
+        }
     }
 
     private final class CardSlot {
@@ -492,6 +536,7 @@ final class CardRail {
         final ImageView artwork;
         final CoverLabel title;
         boolean focused;
+        boolean fresh;
         final TextView source;
         final TextView scoreView;
         final GradientDrawable scoreFace;
@@ -945,6 +990,7 @@ final class CardRail {
             plate.setVisibility(View.INVISIBLE);
             title.setVisibility(View.INVISIBLE);
             shadow.setVisibility(View.INVISIBLE);
+            artwork.setTag(null);
             artwork.setImageDrawable(null);
             hideProgress();
         }

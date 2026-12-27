@@ -1,8 +1,10 @@
 package com.nextv.launcher;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.media.MediaPlayer;
+import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -32,6 +34,7 @@ final class BackdropVideo implements SurfaceHolder.Callback {
     private static final long STALL_MS = 8000L;
     private int retries;
     private boolean rendering;
+    private FirstFrame firstFrame;
     private int videoWidth;
     private int videoHeight;
     private Listener listener;
@@ -42,7 +45,6 @@ final class BackdropVideo implements SurfaceHolder.Callback {
             if (path != null && !rendering) {
                 Notice.warn(Notice.ART, "backdrop video stalled");
                 release();
-                view.setAlpha(0f);
                 scheduleRetry();
             }
         }
@@ -51,6 +53,15 @@ final class BackdropVideo implements SurfaceHolder.Callback {
         @Override
         public void run() {
             if (wanted != null && path == null) {
+                open();
+            }
+        }
+    };
+    private final Runnable showSurface = new Runnable() {
+        @Override
+        public void run() {
+            if (wanted != null) {
+                view.setVisibility(View.VISIBLE);
                 open();
             }
         }
@@ -64,7 +75,7 @@ final class BackdropVideo implements SurfaceHolder.Callback {
     private String path;
     private String wanted;
     /** 每次打开或释放都加一；过期的异步结果据此丢弃。 */
-    private int generation;
+    private volatile int generation;
 
     BackdropVideo(Context context) {
         view = new SurfaceView(context);
@@ -88,7 +99,7 @@ final class BackdropVideo implements SurfaceHolder.Callback {
         listener = next;
     }
 
-    View view() {
+    SurfaceView view() {
         return view;
     }
 
@@ -96,43 +107,36 @@ final class BackdropVideo implements SurfaceHolder.Callback {
         return rendering;
     }
 
-    /** null 表示停掉。 */
-    void play(String next) {
-        if (next == null || !next.equals(wanted)) {
-            retries = 0;
+    /** 返回首页时先让静帧画完。SurfaceView 一旦可见，系统就可能先铺一层黑底。 */
+    void play(String next, WallpaperView cover) {
+        if (next == null ? wanted == null : next.equals(wanted)) {
+            return;
         }
         wanted = next;
-        if (next == null) {
-            release();
-            view.animate().cancel();
-            view.setAlpha(0f);
-            view.setVisibility(View.INVISIBLE);
-            return;
-        }
-        if (next.equals(path)) {
-            return;
-        }
+        retries = 0;
+        cover.removeCallbacks(showSurface);
+        cover.afterNextDraw(next == null ? null : showSurface);
         release();
-        view.animate().cancel();
-        view.setAlpha(0f);
-        view.setVisibility(View.VISIBLE);
-        open();
+        view.setVisibility(View.INVISIBLE);
     }
 
     private void open() {
-        if (wanted == null || surface == null || path != null) {
+        if (wanted == null || view.getVisibility() != View.VISIBLE
+                || surface == null || !surface.isValid() || path != null) {
             return;
         }
         final String target = wanted;
         final Surface out = surface;
         final int token = ++generation;
         path = target;
-        rendering = false;
         view.removeCallbacks(stall);
         view.postDelayed(stall, STALL_MS);
         WORKER.execute(new Runnable() {
             @Override
             public void run() {
+                if (token != generation) {
+                    return;
+                }
                 final MediaPlayer media;
                 try {
                     media = new MediaPlayer();
@@ -153,7 +157,11 @@ final class BackdropVideo implements SurfaceHolder.Callback {
                     failed(token);
                     return;
                 }
-                view.post(new Runnable() {
+                if (token != generation) {
+                    media.release();
+                    return;
+                }
+                Tasks.main(new Runnable() {
                     @Override
                     public void run() {
                         if (token != generation) {
@@ -164,10 +172,14 @@ final class BackdropVideo implements SurfaceHolder.Callback {
                         WORKER.execute(new Runnable() {
                             @Override
                             public void run() {
+                                if (token != generation) {
+                                    return;
+                                }
                                 try {
                                     media.prepareAsync();
                                 } catch (Exception exception) {
                                     Notice.warn(Notice.ART, "backdrop prepare", exception);
+                                    failed(token);
                                 }
                             }
                         });
@@ -179,11 +191,11 @@ final class BackdropVideo implements SurfaceHolder.Callback {
 
     /** 打开失败：清掉记着的路径，下次 play 同一个文件还能重试。 */
     private void failed(final int token) {
-        view.post(new Runnable() {
+        Tasks.main(new Runnable() {
             @Override
             public void run() {
                 if (token == generation) {
-                    path = null;
+                    release();
                     scheduleRetry();
                 }
             }
@@ -192,7 +204,7 @@ final class BackdropVideo implements SurfaceHolder.Callback {
 
     private void scheduleRetry() {
         view.removeCallbacks(retry);
-        if (wanted != null && retries < RETRY_LIMIT) {
+        if (wanted != null && surface != null && retries < RETRY_LIMIT) {
             retries++;
             view.postDelayed(retry, RETRY_MS);
         }
@@ -208,10 +220,14 @@ final class BackdropVideo implements SurfaceHolder.Callback {
                 WORKER.execute(new Runnable() {
                     @Override
                     public void run() {
+                        if (token != generation) {
+                            return;
+                        }
                         try {
                             mp.start();
                         } catch (Exception exception) {
                             Notice.warn(Notice.ART, "backdrop start", exception);
+                            failed(token);
                         }
                     }
                 });
@@ -230,14 +246,10 @@ final class BackdropVideo implements SurfaceHolder.Callback {
         media.setOnInfoListener(new MediaPlayer.OnInfoListener() {
             @Override
             public boolean onInfo(MediaPlayer mp, int what, int extra) {
-                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && token == generation) {
-                    retries = 0;
-                    rendering = true;
-                    view.removeCallbacks(stall);
-                    view.animate().cancel();
-                    // SurfaceView 透明度在部分盒子上不生效，淡入淡出交给上面的静帧层。
-                    view.setAlpha(1f);
-                    setLive(true);
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && token == generation
+                        && mp == player && !rendering && firstFrame == null) {
+                    firstFrame = new FirstFrame();
+                    firstFrame.run();
                 }
                 return false;
             }
@@ -248,7 +260,6 @@ final class BackdropVideo implements SurfaceHolder.Callback {
                 Notice.warn(Notice.ART, "backdrop video error " + what + "/" + extra);
                 if (token == generation) {
                     release();
-                    view.setAlpha(0f);
                     scheduleRetry();
                 }
                 return true;
@@ -262,6 +273,12 @@ final class BackdropVideo implements SurfaceHolder.Callback {
         boolean wasLive = rendering;
         rendering = false;
         view.removeCallbacks(stall);
+        view.removeCallbacks(retry);
+        if (firstFrame != null) {
+            view.removeCallbacks(firstFrame);
+            firstFrame = null;
+        }
+        view.setAlpha(0f);
         if (wasLive) {
             setLive(false);
         }
@@ -293,15 +310,12 @@ final class BackdropVideo implements SurfaceHolder.Callback {
 
     /** 画面比窗口更宽或更高时，把 SurfaceView 放大并居中，多出的部分由父布局裁掉。 */
     private void crop(int width, int height) {
-        int viewWidth = view.getWidth();
-        int viewHeight = view.getHeight();
-        if (viewWidth <= 0 || viewHeight <= 0) {
-            View parent = (View) view.getParent();
-            if (parent != null) {
-                viewWidth = parent.getWidth();
-                viewHeight = parent.getHeight();
-            }
+        View parent = (View) view.getParent();
+        if (parent == null) {
+            return;
         }
+        int viewWidth = parent.getWidth();
+        int viewHeight = parent.getHeight();
         if (width <= 0 || height <= 0 || viewWidth <= 0 || viewHeight <= 0) {
             return;
         }
@@ -328,43 +342,69 @@ final class BackdropVideo implements SurfaceHolder.Callback {
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         surface = holder.getSurface();
-        bindSurface();
+        open();
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        // 尺寸变化不需要重绑或重启播放器。
         surface = holder.getSurface();
-        bindSurface();
+        open();
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        release();
-        view.setAlpha(0f);
         surface = null;
+        // 没有输出时不继续解码。重建后只接受新播放器的首帧。
+        release();
     }
 
-    /** Surface 重建后把还在播的解码器重新绑上去，否则画面会停在黑帧。 */
-    private void bindSurface() {
-        final MediaPlayer current = player;
-        final Surface out = surface;
-        if (current != null && out != null) {
-            WORKER.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        current.setSurface(out);
-                    } catch (Exception exception) {
-                        Notice.warn(Notice.ART, "backdrop surface", exception);
-                    }
-                }
-            });
-            if (rendering) {
+    /** 仅在起播时检查画面。每次打开只用一张小图，旧 Surface 的回调不能撤掉新封面。 */
+    private final class FirstFrame implements Runnable, PixelCopy.OnPixelCopyFinishedListener {
+        private final Bitmap sample = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888);
+        private int attempts;
+        private boolean receivedFrame;
+
+        @Override
+        public void run() {
+            if (firstFrame != this) {
+                return;
+            }
+            try {
+                PixelCopy.request(surface, sample, this, view.getHandler());
+            } catch (IllegalArgumentException error) {
+                onPixelCopyFinished(PixelCopy.ERROR_SOURCE_INVALID);
+            }
+        }
+
+        @Override
+        public void onPixelCopyFinished(int result) {
+            if (firstFrame != this || surface == null || !surface.isValid()) {
+                return;
+            }
+            attempts++;
+            receivedFrame |= result == PixelCopy.SUCCESS;
+            // 部分电视不允许读取视频图层。仅在从未读到帧、播放器已报首帧且多次拷贝失败时兜底。
+            boolean unsupported = !receivedFrame && attempts >= 5
+                    && (result == PixelCopy.ERROR_SOURCE_INVALID || result == PixelCopy.ERROR_UNKNOWN
+                    || result == PixelCopy.ERROR_DESTINATION_INVALID);
+            if (unsupported || (result == PixelCopy.SUCCESS && VideoStill.hasPicture(sample))) {
+                firstFrame = null;
+                sample.recycle();
+                view.removeCallbacks(stall);
+                retries = 0;
+                rendering = true;
                 view.setAlpha(1f);
                 setLive(true);
+                return;
             }
-            return;
+            // 片头渐亮时降低检查频率。已知全黑不能撤掉封面，也不循环重开同一段片头。
+            if (attempts < 16) {
+                view.postDelayed(this, attempts < 5 ? 80L : 480L);
+            } else if (receivedFrame) {
+                release();
+                view.setVisibility(View.INVISIBLE);
+            }
         }
-        open();
     }
 }

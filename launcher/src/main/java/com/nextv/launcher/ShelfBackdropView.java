@@ -9,7 +9,7 @@ import android.view.View;
 
 /**
  * 架子背景只贴一张已经烘焙好的整屏图。
- * 卡片横滑时这一层不再重画，只参与合成。
+ * 横滑时可复用绘制指令，无需为这一张位图再分配全屏硬件层。
  */
 final class ShelfBackdropView extends View {
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -19,7 +19,6 @@ final class ShelfBackdropView extends View {
     ShelfBackdropView(Context context) {
         super(context);
         setWillNotDraw(false);
-        setLayerType(LAYER_TYPE_HARDWARE, null);
     }
 
     void setPicture(Bitmap next) {

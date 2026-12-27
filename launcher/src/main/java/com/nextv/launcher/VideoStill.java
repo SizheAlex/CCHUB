@@ -2,22 +2,12 @@ package com.nextv.launcher;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.MediaMetadataRetriever;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 
 /** 背景视频的一帧静图，存在视频旁边（同名 .jpg），只截一次。 */
 final class VideoStill {
-    private static final long[] FRAME_US = {0L, 1L, 1000000L, -1L};
-    private static final int[] OPTIONS = {
-            MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-            MediaMetadataRetriever.OPTION_CLOSEST,
-            MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
-            MediaMetadataRetriever.OPTION_NEXT_SYNC
-    };
-
     private VideoStill() {
     }
 
@@ -28,97 +18,60 @@ final class VideoStill {
         }
         File still = new File(videoPath + ".jpg");
         if (!still.isFile()) {
-            capture(videoPath, still);
-        }
-        if (!still.isFile()) {
             return null;
         }
         BitmapFactory.Options options = new BitmapFactory.Options();
+        // 旧版可能按原视频分辨率存了 4K 图，不让大图常驻内存。
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(still.getAbsolutePath(), options);
+        options.inSampleSize = 1;
+        while (options.outWidth / options.inSampleSize > DesignScaleLayout.DESIGN_WIDTH
+                || options.outHeight / options.inSampleSize > DesignScaleLayout.DESIGN_HEIGHT) {
+            options.inSampleSize *= 2;
+        }
+        options.inJustDecodeBounds = false;
         options.inPreferredConfig = Bitmap.Config.RGB_565;
-        return BitmapFactory.decodeFile(still.getAbsolutePath(), options);
+        Bitmap frame = BitmapFactory.decodeFile(still.getAbsolutePath(), options);
+        if (!hasPicture(frame)) {
+            PosterFace.recycle(frame);
+            return null;
+        }
+        return frame;
     }
 
-    /** 把已经拿到的画面存成静帧。已有文件就不动。 */
+    /** 旧版本可能把片头的全黑帧存成了封面。用稀疏采样保留正常的暗景。 */
+    static boolean hasPicture(Bitmap frame) {
+        if (frame == null || frame.isRecycled()) {
+            return false;
+        }
+        int lit = 0;
+        for (int y = 0; y < 9; y++) {
+            for (int x = 0; x < 16; x++) {
+                int color = frame.getPixel((2 * x + 1) * frame.getWidth() / 32,
+                        (2 * y + 1) * frame.getHeight() / 18);
+                if (((color >> 16) & 255) + ((color >> 8) & 255) + (color & 255) >= 40
+                        && ++lit >= 4) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 只有缓存缺失或全黑时才从播放中的 Surface 补一张，无需再启动解码器截帧。 */
     static void save(String videoPath, Bitmap frame) {
-        if (videoPath == null || videoPath.length() == 0 || frame == null || frame.isRecycled()) {
+        if (!new File(videoPath).isFile()) {
             return;
         }
         File still = new File(videoPath + ".jpg");
-        if (still.isFile()) {
-            return;
-        }
-        write(frame, still);
-    }
-
-    private static void capture(String videoPath, File still) {
-        Bitmap frame = grab(videoPath, false);
-        if (frame == null) {
-            frame = grab(videoPath, true);
-        }
-        if (frame == null) {
-            return;
-        }
-        try {
-            write(frame, still);
-        } finally {
-            frame.recycle();
-        }
-    }
-
-    private static Bitmap grab(String videoPath, boolean useFd) {
-        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-        FileInputStream input = null;
-        try {
-            if (useFd) {
-                input = new FileInputStream(videoPath);
-                retriever.setDataSource(input.getFD());
-            } else {
-                retriever.setDataSource(videoPath);
-            }
-            return firstFrame(retriever);
-        } catch (Exception exception) {
-            Notice.warn(Notice.ART, "backdrop still", exception);
-            return null;
-        } finally {
-            try {
-                retriever.release();
-            } catch (Exception ignored) {
-            }
-            if (input != null) {
-                try {
-                    input.close();
-                } catch (Exception ignored) {
-                }
-            }
-        }
-    }
-
-    private static Bitmap firstFrame(MediaMetadataRetriever retriever) {
-        for (int i = 0; i < FRAME_US.length; i++) {
-            long time = FRAME_US[i];
-            if (time < 0L) {
-                Bitmap frame = retriever.getFrameAtTime();
-                if (frame != null) {
-                    return frame;
-                }
-                continue;
-            }
-            for (int j = 0; j < OPTIONS.length; j++) {
-                Bitmap frame = retriever.getFrameAtTime(time, OPTIONS[j]);
-                if (frame != null) {
-                    return frame;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static void write(Bitmap frame, File still) {
         File temporary = new File(still.getAbsolutePath() + ".part");
         try {
             FileOutputStream output = new FileOutputStream(temporary);
             try {
-                frame.compress(Bitmap.CompressFormat.JPEG, 88, output);
+                if (!frame.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
+                    temporary.delete();
+                    return;
+                }
             } finally {
                 output.close();
             }

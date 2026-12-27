@@ -55,7 +55,7 @@ final class ShelfDetail {
     }
 
     private void revealShelf(int index) {
-        screen.backdrop.clearBackdrop();
+        screen.backdrop.showPlaceholder();
         shelfOpen = true;
         shelfIndex = index;
         screen.menu.setMenuVisible(false);
@@ -75,7 +75,6 @@ final class ShelfDetail {
         if (!shelfOpen) {
             return;
         }
-        screen.backdrop.clearBackdrop();
         screen.rail.clearAll();
         placeShelf(index);
         showShelfInfo(null);

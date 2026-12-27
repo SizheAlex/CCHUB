@@ -27,8 +27,20 @@ final class PosterLoader {
                     return offerFirst(runnable);
                 }
             });
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(48);
-    private static final LruCache<String, Bitmap> BACKDROP_CACHE = new LruCache<String, Bitmap>(4);
+    // 同时限制条数和解码后的字节数。单张超大图片也不能挤占整个进程的内存。
+    private static final LruCache<String, Bitmap> CACHE = bitmapCache(48, 12);
+    private static final LruCache<String, Bitmap> BACKDROP_CACHE = bitmapCache(4, 8);
+    static final long FACE_RETRY_MS = 5000L;
+
+    private static LruCache<String, Bitmap> bitmapCache(int count, int mib) {
+        int budget = mib * 1024 * 1024;
+        return new LruCache<String, Bitmap>(budget) {
+            @Override
+            protected int sizeOf(String key, Bitmap bitmap) {
+                return Math.max(budget / count, bitmap.getAllocationByteCount());
+            }
+        };
+    }
     /** 最近失败过的 URL → 失败时刻。FAIL_TTL 内不再重试，坏链接不会在每次滚动时反复请求。 */
     private static final LruCache<String, Long> FAILED = new LruCache<String, Long>(128);
     private static final long FAIL_TTL = 5L * 60L * 1000L;
@@ -38,6 +50,10 @@ final class PosterLoader {
 
     interface Ready {
         void onReady(Bitmap bitmap);
+
+        default boolean active() {
+            return true;
+        }
     }
 
     static void loadBitmap(final View host, final String picture, final Ready ready) {
@@ -86,64 +102,45 @@ final class PosterLoader {
      * 片库和搜索要的是最终显示尺寸的圆角海报。裁切和 clipPath 放在加载线程，
      * 主线程只收已经烘焙好的图，避免海报陆续到达时把换焦动画卡住。
      */
-    static void loadFace(final View host, final String picture, final int maxEdge, final int maxBytes,
-                         final int width, final int height, final float radius, final Ready ready) {
-        if (host == null || picture == null || picture.length() == 0 || ready == null) {
+    static void loadFace(View host, String picture, int maxEdge, int maxBytes,
+                         int width, int height, float radius, Ready ready) {
+        if (host == null || picture == null || picture.isEmpty() || ready == null) {
             return;
         }
-        Bitmap cached;
-        synchronized (CACHE) {
-            cached = CACHE.get(picture);
-        }
-        if (cached != null && !cached.isRecycled()
-                && Math.max(cached.getWidth(), cached.getHeight()) + 8 >= maxEdge) {
-            bakeFace(host, cached, width, height, radius, ready);
-            return;
-        }
-        if (recentlyFailed(picture)) {
-            return;
-        }
-        EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                Bitmap bitmap = fetch(picture, maxEdge, maxBytes);
-                if (bitmap == null) {
-                    noteFailure(picture);
-                    return;
-                }
-                synchronized (CACHE) {
-                    keepLarger(picture, bitmap);
-                }
-                Bitmap source;
-                synchronized (CACHE) {
-                    source = CACHE.get(picture);
-                }
-                if (source == null || source.isRecycled()) {
-                    source = bitmap;
-                }
-                deliverFace(host, source, width, height, radius, ready);
+        EXECUTOR.execute(() -> {
+            if (!ready.active()) {
+                return;
             }
-        });
-    }
-
-    private static void bakeFace(final View host, final Bitmap source, final int width, final int height,
-                                 final float radius, final Ready ready) {
-        EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                deliverFace(host, source, width, height, radius, ready);
+            Bitmap source = CACHE.get(picture);
+            if (source == null || source.isRecycled()
+                    || Math.max(source.getWidth(), source.getHeight()) + 8 < maxEdge) {
+                Long failed = FAILED.get(picture);
+                if (failed == null || System.currentTimeMillis() - failed >= FACE_RETRY_MS) {
+                    Bitmap fetched = fetch(picture, maxEdge, maxBytes);
+                    if (fetched == null) {
+                        noteFailure(picture);
+                    } else {
+                        FAILED.remove(picture);
+                        synchronized (CACHE) {
+                            keepLarger(picture, fetched);
+                        }
+                        source = fetched;
+                    }
+                }
             }
-        });
-    }
-
-    private static void deliverFace(final View host, Bitmap source, int width, int height,
-                                    float radius, final Ready ready) {
-        final Bitmap face = PosterFace.cover(source, width, height, radius);
-        host.post(new Runnable() {
-            @Override
-            public void run() {
-                ready.onReady(face);
+            if (!ready.active()) {
+                return;
             }
+            Bitmap face = PosterFace.cover(source, width, height, radius);
+            if (!ready.active()) {
+                PosterFace.recycle(face);
+                return;
+            }
+            if (face != null) {
+                face.prepareToDraw();
+            }
+            // 失败也要通知调用方，避免 URL 永远留在加载集合中。
+            host.post(() -> ready.onReady(face));
         });
     }
 
@@ -207,7 +204,14 @@ final class PosterLoader {
         EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
+                if (!ready.active()) {
+                    return;
+                }
                 final Bitmap bitmap = fetch(picture, 1920, 5000000);
+                if (!ready.active()) {
+                    PosterFace.recycle(bitmap);
+                    return;
+                }
                 if (bitmap == null) {
                     noteFailure(picture);
                 } else {

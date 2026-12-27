@@ -19,9 +19,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Search page in three states: an empty keyboard with recent hot titles,
@@ -93,14 +91,22 @@ final class SearchBoard extends View {
     private final Path scorePath = new Path();
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private final StringBuilder query = new StringBuilder();
-    /**
-     * 当前搜索结果已经解码的海报。只要这张图还在结果里就留着，
-     * 不能用很小的缓存把屏幕上已经显示的封面挤掉再重新下载。
-     */
-    private final Map<String, Bitmap> posters = new HashMap<String, Bitmap>();
-    /** 正在加载中的 URL，避免同一张图重复排队。 */
-    private final java.util.HashSet<String> loading = new java.util.HashSet<String>();
-    private final Map<Integer, CaptionScroll> captions = new HashMap<Integer, CaptionScroll>();
+    private final PosterWindow posters = new PosterWindow(this, COLS, FOCUS_W, FOCUS_H,
+            POSTER_RADIUS, this::invalidate);
+    private final CaptionScroll[] captions = new CaptionScroll[COLS * 4];
+    private final RectF posterBox = new RectF();
+    private final Path markPath = new Path();
+    private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
+    private static final float[] REMARK_RADII = {0f, 0f, 6f, 6f, 6f, 6f, POSTER_RADIUS, POSTER_RADIUS};
+    private static final float[] SITE_RADII = {POSTER_RADIUS, POSTER_RADIUS, 12f, 12f, 12f, 12f, 0f, 0f};
+    private final float[] tabWidths;
+    private final float[] tabLefts;
+    private LauncherContent.Card[] filteredSource;
+    private LauncherContent.Card[] filtered;
+    private int filteredTab = -1;
+    private String[] filmCaptions;
+    private int hotToken;
+    private long hotAt;
     private final List<String> suggestions = new ArrayList<String>();
 
     private LauncherContent.Card[] hot = new LauncherContent.Card[0];
@@ -130,6 +136,7 @@ final class SearchBoard extends View {
             gridRow = 0;
             gridCol = 0;
             filmSettled = false;
+            ensureVisible();
             requestFilms(word);
             invalidate();
         }
@@ -153,18 +160,27 @@ final class SearchBoard extends View {
     private final Chase scrollChase = new Chase();
     private final Chase suggestChase = new Chase();
     private boolean captionArmed;
-    private boolean posterArmed;
     private boolean returnToGrid;
     private int posterRow = -1;
-    private int posterTab = -1;
+    private LauncherContent.Card[] posterItems;
 
     SearchBoard(Context context) {
         super(context);
         doubanTab = Text.of(context, R.string.search_tab_douban);
         webTab = Text.of(context, R.string.search_tab_web);
         tabs = new String[] {doubanTab, webTab};
+        tabWidths = new float[tabs.length];
+        tabLefts = new float[tabs.length];
+        paint.setTypeface(medium);
+        paint.setTextSize(40);
+        for (int i = 0; i < tabs.length; i++) {
+            tabWidths[i] = Math.min(paint.measureText(tabs[i]), 280f) + 64f;
+            if (i > 0) {
+                tabLefts[i] = tabLefts[i - 1] + tabWidths[i - 1] + 8f;
+            }
+        }
+        // 每帧内容都在变化，避免把整个 1080p 页面再合成到一张离屏纹理上。
         setBackgroundColor(PAGE);
-        setLayerType(LAYER_TYPE_HARDWARE, null);
         setVisibility(GONE);
     }
 
@@ -190,7 +206,7 @@ final class SearchBoard extends View {
         filmQuery = "";
         filmSettled = false;
         posterRow = -1;
-        posterTab = -1;
+        posterItems = null;
         removeCallbacks(searchLater);
         stopMotion();
         slide = 0f;
@@ -208,8 +224,14 @@ final class SearchBoard extends View {
         open = false;
         setVisibility(GONE);
         stopMotion();
-        PosterFace.recycleAll(posters);
-        loading.clear();
+        hotToken++;
+        posters.clear();
+        posterItems = null;
+        films = new LauncherContent.Card[0];
+        filteredSource = null;
+        filtered = null;
+        filmCaptions = null;
+        java.util.Arrays.fill(captions, null);
         suggestToken += 1;
         searchToken += 1;
         filmQuery = "";
@@ -588,6 +610,7 @@ final class SearchBoard extends View {
     }
 
     private void settleMotion(boolean repeat) {
+        ensureVisible();
         slideChase.value = slide;
         focusCol.value = focusX;
         focusRow.value = focusY;
@@ -605,7 +628,7 @@ final class SearchBoard extends View {
             return;
         }
         motionStamp = -1L;
-        motion = new FrameMotion() {
+        motion = new FrameMotion(this) {
             @Override
             boolean onFrame(long elapsedMs) {
                 float dt = motionStamp < 0L ? 0.016f : (elapsedMs - motionStamp) / 1000f;
@@ -658,20 +681,6 @@ final class SearchBoard extends View {
         suggestChase.snap(suggestScroll);
     }
 
-    private void armPoster() {
-        if (posterArmed) {
-            return;
-        }
-        posterArmed = true;
-        postOnAnimation(new Runnable() {
-            @Override
-            public void run() {
-                posterArmed = false;
-                invalidate();
-            }
-        });
-    }
-
     private void armCaption() {
         if (captionArmed) {
             return;
@@ -698,6 +707,11 @@ final class SearchBoard extends View {
         if (activity() == null) {
             return;
         }
+        ensureVisible();
+        if (hot.length > 0 && android.os.SystemClock.uptimeMillis() - hotAt < 60000L) {
+            return;
+        }
+        final int token = ++hotToken;
         Tasks.io("search-hot", new Runnable() {
             @Override
             public void run() {
@@ -705,11 +719,15 @@ final class SearchBoard extends View {
                 post(new Runnable() {
                     @Override
                     public void run() {
-                        if (!isOpen() || query.length() > 0) {
+                        if (token != hotToken || !isOpen() || query.length() > 0) {
                             return;
                         }
-                        hot = cards == null ? new LauncherContent.Card[0] : cards;
-                        remember(hot);
+                        if (cards != null && cards.length > 0) {
+                            hot = cards;
+                            hotAt = android.os.SystemClock.uptimeMillis();
+                            clampGrid();
+                            ensureVisible();
+                        }
                         invalidate();
                     }
                 });
@@ -812,7 +830,7 @@ final class SearchBoard extends View {
                 }
                 films = cards == null ? new LauncherContent.Card[0] : cards;
                 filmSettled = done;
-                remember(films);
+                filteredSource = null;
                 if (awaitPoster && rowCount(shown()) > 0 && zone == ZONE_TABS) {
                     zone = ZONE_GRID;
                     gridRow = 0;
@@ -825,6 +843,7 @@ final class SearchBoard extends View {
                     return;
                 }
                 clampGrid();
+                ensureVisible();
                 invalidate();
             }
 
@@ -839,101 +858,13 @@ final class SearchBoard extends View {
         });
     }
 
-    private void remember(LauncherContent.Card[] cards) {
-        retainPosters();
-        ensureVisible();
-    }
-
-    /** 丢掉已经不在这次结果里的封面。还在列表里的，哪怕暂时滚出屏幕也先留着。 */
-    private void retainPosters() {
-        java.util.HashSet<String> keep = new java.util.HashSet<String>();
-        collectPictures(hot, keep);
-        collectPictures(films, keep);
-        java.util.Iterator<Map.Entry<String, Bitmap>> it = posters.entrySet().iterator();
-        while (it.hasNext()) {
-            if (!keep.contains(it.next().getKey())) {
-                it.remove();
-            }
-        }
-        if (posters.size() <= 72) {
-            return;
-        }
-        java.util.HashSet<String> visible = new java.util.HashSet<String>();
-        collectVisible(visible);
-        it = posters.entrySet().iterator();
-        while (it.hasNext() && posters.size() > 72) {
-            if (!visible.contains(it.next().getKey())) {
-                it.remove();
-            }
-        }
-    }
-
-    private void collectPictures(LauncherContent.Card[] cards, java.util.HashSet<String> into) {
-        if (cards == null) {
-            return;
-        }
-        for (int i = 0; i < cards.length; i++) {
-            String picture = cards[i] == null ? null : cards[i].picture;
-            if (picture != null && picture.length() > 0) {
-                into.add(picture);
-            }
-        }
-    }
-
-    /** 只排队眼前这几行。后排的网络源封面不再插到正在看的封面前面。 */
     private void ensureVisible() {
         LauncherContent.Card[] cards = shown();
-        int rows = rowCount(cards);
-        if (rows == 0) {
-            return;
+        if (posterRow != gridRow || posterItems != cards) {
+            posterRow = gridRow;
+            posterItems = cards;
+            posters.show(cards, gridRow);
         }
-        int first = Math.max(0, gridRow - 1);
-        int last = Math.min(rows - 1, gridRow + 2);
-        for (int row = last; row >= first; row--) {
-            int cols = colsInRow(cards, row);
-            for (int col = cols - 1; col >= 0; col--) {
-                requestPoster(cardAt(cards, row, col));
-            }
-        }
-    }
-
-    private void collectVisible(java.util.HashSet<String> into) {
-        LauncherContent.Card[] cards = shown();
-        int rows = rowCount(cards);
-        int first = Math.max(0, gridRow - 1);
-        int last = Math.min(rows - 1, gridRow + 2);
-        for (int row = first; row <= last && row < rows; row++) {
-            int cols = colsInRow(cards, row);
-            for (int col = 0; col < cols; col++) {
-                LauncherContent.Card card = cardAt(cards, row, col);
-                if (card != null && card.picture != null && card.picture.length() > 0) {
-                    into.add(card.picture);
-                }
-            }
-        }
-    }
-
-    private void requestPoster(LauncherContent.Card card) {
-        if (card == null) {
-            return;
-        }
-        final String picture = card.picture;
-        if (picture == null || picture.length() == 0 || posters.get(picture) != null || !loading.add(picture)) {
-            return;
-        }
-        PosterLoader.loadFace(this, picture, 480, 1500000, FOCUS_W, FOCUS_H, POSTER_RADIUS,
-                new PosterLoader.Ready() {
-                    @Override
-                    public void onReady(Bitmap face) {
-                        loading.remove(picture);
-                        if (face != null && open) {
-                            posters.put(picture, face);
-                            armPoster();
-                        } else {
-                            PosterFace.recycle(face);
-                        }
-                    }
-                });
     }
 
     private Activity activity() {
@@ -945,7 +876,14 @@ final class SearchBoard extends View {
         if (query.length() == 0) {
             return hot;
         }
-        return filter(films);
+        // 同一次返回的结果和页签只筛选一次。绘制、选片和按键共享同一份结果。
+        if (filteredSource != films || filteredTab != tabIndex) {
+            filteredSource = films;
+            filteredTab = tabIndex;
+            filtered = filter(films);
+            filmCaptions = new String[filtered.length];
+        }
+        return filtered;
     }
 
     private LauncherContent.Card[] filter(LauncherContent.Card[] cards) {
@@ -1023,11 +961,6 @@ final class SearchBoard extends View {
         drawResults(canvas);
         canvas.restore();
         drawProgress(canvas);
-        if (posterRow != gridRow || posterTab != tabIndex) {
-            posterRow = gridRow;
-            posterTab = tabIndex;
-            ensureVisible();
-        }
     }
 
     private void drawKeyboard(Canvas canvas) {
@@ -1061,7 +994,7 @@ final class SearchBoard extends View {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(3);
             paint.setColor(Color.WHITE);
-            canvas.drawRoundRect(new RectF(416, 198, 552, 262), 10, 10, paint);
+            canvas.drawRoundRect(416, 198, 552, 262, 10, 10, paint);
             paint.setStyle(Paint.Style.FILL);
         }
         paint.setTextSize(40);
@@ -1137,8 +1070,10 @@ final class SearchBoard extends View {
         float shift = slide * slideSpan();
         canvas.save();
         canvas.clipRect(shift, 150, shift + 1920, 1080);
+        int first = Math.max(0, (int) Math.floor(scroll / ROW_PITCH) - 1);
+        int end = Math.min(rows, first + 4);
         for (int pass = 0; pass < 2; pass++) {
-            for (int row = 0; row < rows; row++) {
+            for (int row = first; row < end; row++) {
                 int cols = colsInRow(cards, row);
                 for (int col = 0; col < cols; col++) {
                     float near = focusNear(col, row);
@@ -1153,17 +1088,24 @@ final class SearchBoard extends View {
                     if (top > 1080 || top + height < 140) {
                         continue;
                     }
+                    if (left + width <= shift || left >= shift + 1920) {
+                        continue;
+                    }
                     drawPoster(canvas, card, left, top, width, height);
                     paint.setTypeface(medium);
                     paint.setColor(Color.WHITE);
                     paint.setTextSize(28);
                     int index = row * COLS + col;
-                    CaptionScroll caption = captions.get(Integer.valueOf(index));
+                    int slot = index % captions.length;
+                    CaptionScroll caption = captions[slot];
                     if (caption == null) {
-                        caption = new CaptionScroll();
-                        captions.put(Integer.valueOf(index), caption);
+                        captions[slot] = caption = new CaptionScroll();
                     }
-                    boolean live = caption.draw(canvas, paint, posterCaption(card), left, top + height + 36, width,
+                    if (films && filmCaptions[index] == null) {
+                        filmCaptions[index] = posterCaption(card);
+                    }
+                    String label = films ? filmCaptions[index] : card.title;
+                    boolean live = caption.draw(canvas, paint, label, left, top + height + 36, width,
                             zone == ZONE_GRID && gridRow == row && gridCol == col, true);
                     if (live) {
                         armCaption();
@@ -1198,15 +1140,8 @@ final class SearchBoard extends View {
     private void drawTabs(Canvas canvas, float start) {
         paint.setTypeface(medium);
         paint.setTextSize(40);
-        float[] widths = new float[tabs.length];
-        float[] lefts = new float[tabs.length];
-        float cursor = 0f;
-        for (int i = 0; i < tabs.length; i++) {
-            lefts[i] = cursor;
-            float textWidth = Math.min(paint.measureText(tabs[i]), 280f);
-            widths[i] = textWidth + 64f;
-            cursor += textWidth + 72f;
-        }
+        float[] widths = tabWidths;
+        float[] lefts = tabLefts;
         float window = tabWindow(start);
         float selectedLeft = tabIndex >= 0 && tabIndex < lefts.length ? lefts[tabIndex] : 0f;
         float selectedRight = selectedLeft + (tabIndex >= 0 && tabIndex < widths.length ? widths[tabIndex] : 0f);
@@ -1248,7 +1183,8 @@ final class SearchBoard extends View {
     }
 
     private void drawPoster(Canvas canvas, LauncherContent.Card card, float left, float top, float width, float height) {
-        RectF box = new RectF(left, top, left + width, top + height);
+        RectF box = posterBox;
+        box.set(left, top, left + width, top + height);
         Bitmap bitmap = card.picture == null ? null : posters.get(card.picture);
         if (bitmap == null || bitmap.isRecycled()) {
             paint.setStyle(Paint.Style.FILL);
@@ -1299,7 +1235,8 @@ final class SearchBoard extends View {
         paint.setColor(0xB3000000);
         canvas.drawPath(scorePath, paint);
         paint.setColor(Color.WHITE);
-        Paint.FontMetrics metrics = paint.getFontMetrics();
+        Paint.FontMetrics metrics = fontMetrics;
+        paint.getFontMetrics(metrics);
         canvas.drawText(score, box.left + 10f, top + badgeH / 2f - (metrics.ascent + metrics.descent) / 2f, paint);
     }
 
@@ -1325,11 +1262,10 @@ final class SearchBoard extends View {
         String shown = fit(text, Math.max(48f, maxWidth - 16f));
         float width = paint.measureText(shown) + 16f;
         float height = 36f;
-        float[] radii = remark
-                ? new float[] {0f, 0f, 6f, 6f, 6f, 6f, POSTER_RADIUS, POSTER_RADIUS}
-                : new float[] {POSTER_RADIUS, POSTER_RADIUS, 12f, 12f, 12f, 12f, 0f, 0f};
-        Path path = new Path();
-        path.addRoundRect(new RectF(left, top, left + width, top + height), radii, Path.Direction.CW);
+        Path path = markPath;
+        path.rewind();
+        path.addRoundRect(left, top, left + width, top + height,
+                remark ? REMARK_RADII : SITE_RADII, Path.Direction.CW);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         canvas.drawPath(path, paint);
@@ -1340,7 +1276,7 @@ final class SearchBoard extends View {
     private void round(Canvas canvas, float x, float y, float width, float height, float radius, int color) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
-        canvas.drawRoundRect(new RectF(x, y, x + width, y + height), radius, radius, paint);
+        canvas.drawRoundRect(x, y, x + width, y + height, radius, radius, paint);
     }
 
     private String fit(String text, float width) {
