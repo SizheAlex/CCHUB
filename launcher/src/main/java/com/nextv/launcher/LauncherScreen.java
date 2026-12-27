@@ -7,8 +7,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
 import android.view.View;
@@ -68,7 +66,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     private View floatShade;
     private boolean floatShadeOn;
     private Bitmap homeWallpaper;
-    private boolean wallpaperLoading;
     private boolean wallpaperOn;
     private WallpaperView wallpaperView;
     private boolean wallpaperFading;
@@ -79,6 +76,14 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     private boolean stillLoading;
     private boolean stillCopying;
     private boolean videoActive;
+    // 旧电视上提交绘制后，系统合成器还可能显示几帧旧窗口。快速返回时撤销这次释放。
+    private static final long COVER_COMPOSE_MS = 80L;
+    private boolean stopAfterDraw;
+    private final Runnable stopCoveredVideo = () -> {
+        if (coversWallpaper()) {
+            video.play(null, wallpaperView);
+        }
+    };
     private FrameLayout chromeHost;
     private boolean placingChrome;
     private BackgroundBoard backgroundBoard;
@@ -649,48 +654,11 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         wallpaperOn = on;
         if (on && homeWallpaper == null) {
             homeWallpaper = BitmapFactory.decodeResource(getResources(), R.drawable.bg_home);
-            loadHomeWallpaper();
         }
         syncColumnScrim();
         syncShade();
         syncVideo();
-        syncWallpaperView();
         invalidate();
-    }
-
-    private void loadHomeWallpaper() {
-        if (wallpaperLoading) {
-            return;
-        }
-        wallpaperLoading = true;
-        final Bitmap source = homeWallpaper;
-        Tasks.io("home-wallpaper", new Runnable() {
-            @Override
-            public void run() {
-                Bitmap decoded = source != null && !source.isRecycled()
-                        ? source
-                        : BitmapFactory.decodeResource(getResources(), R.drawable.bg_home);
-                final Bitmap baked = PosterFace.screen(decoded);
-                if (decoded != null && decoded != baked && decoded != source) {
-                    decoded.recycle();
-                }
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        wallpaperLoading = false;
-                        if (baked == null) {
-                            return;
-                        }
-                        if (homeWallpaper != null && homeWallpaper != baked) {
-                            PosterFace.recycle(homeWallpaper);
-                        }
-                        homeWallpaper = baked;
-                        syncWallpaperView();
-                        invalidate();
-                    }
-                });
-            }
-        });
     }
 
     boolean wallpaperOn() {
@@ -703,6 +671,12 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             return;
         }
         videoPath = path;
+        stillPath = null;
+        if (videoStill != null) {
+            wallpaperView.setPicture(null);
+            PosterFace.recycle(videoStill);
+            videoStill = null;
+        }
         applyWallpaper(wallpaperOn);
     }
 
@@ -772,25 +746,23 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         Tasks.io("backdrop-still", new Runnable() {
             @Override
             public void run() {
-                final Bitmap still = PosterFace.screen(VideoStill.load(path));
+                final Bitmap still = VideoStill.load(path);
                 post(new Runnable() {
                     @Override
                     public void run() {
                         stillLoading = false;
-                        if (still == null || !path.equals(videoPath)) {
+                        if (!path.equals(videoPath)) {
                             PosterFace.recycle(still);
-                            if (video != null && video.live()) {
-                                captureVideoStill();
-                            }
+                            loadStill();
                             return;
                         }
-                        if (videoStill != null && videoStill != still) {
-                            PosterFace.recycle(videoStill);
-                        }
-                        videoStill = still;
                         stillPath = path;
-                        syncWallpaperView();
-                        invalidate();
+                        videoStill = still;
+                        if (still == null) {
+                            captureVideoStill();
+                        } else {
+                            syncWallpaperView();
+                        }
                     }
                 });
             }
@@ -801,16 +773,21 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         if (video == null) {
             return;
         }
-        loadStill();
+        boolean enabled = wallpaperOn && videoActive && videoPath != null;
         boolean covered = coversWallpaper();
-        boolean hold = detailHoldsVideo();
-        // GONE 会拆掉 Surface，回来时解码器还在转、画面却是黑的。INVISIBLE 保住这块 Surface。
-        if (video.view() != null) {
-            video.view().setVisibility(covered ? INVISIBLE : VISIBLE);
+        removeCallbacks(stopCoveredVideo);
+        // SurfaceView 的隐藏会立即移除独立图层，但新页面要到下一次绘制才盖住透明窗口。
+        // 先让新页面提交画面，避免菜单下方短暂露出系统桌面或黑底。
+        stopAfterDraw = enabled && covered && video.view().getVisibility() == VISIBLE;
+        if (stopAfterDraw) {
+            invalidate();
+        } else {
+            boolean show = enabled && !covered && !playHasPicture();
+            if (show) {
+                loadStill();
+            }
+            video.play(show ? videoPath : null, wallpaperView);
         }
-        // 详情页只是盖住首页，底下视频先不停，返回时不用重新打开。真正开播再释放解码器。
-        boolean show = wallpaperOn && videoActive && videoPath != null && (!covered || hold);
-        video.play(show ? videoPath : null);
         syncVideoHole();
         syncWallpaperView();
     }
@@ -819,28 +796,23 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         if (wallpaperView == null) {
             return;
         }
-        boolean videoCovering = videoPath != null && video != null && video.live();
-        boolean show = wallpaperOn && !coversWallpaper() && !videoCovering;
-        if (videoCovering && wallpaperOn && !coversWallpaper()
-                && wallpaperView.getVisibility() == VISIBLE) {
+        boolean show = wallpaperOn && !coversWallpaper();
+        boolean live = video != null && video.live();
+        if (show && live && wallpaperView.getVisibility() == VISIBLE) {
             fadeWallpaperOut();
             return;
         }
-        if (!show) {
+        if (!show || live) {
             wallpaperFading = false;
             wallpaperView.animate().cancel();
             wallpaperView.setAlpha(1f);
             wallpaperView.setVisibility(INVISIBLE);
             return;
         }
-        Bitmap picture = homeWallpaper;
-        if (videoPath != null) {
-            picture = videoPath.equals(stillPath) ? videoStill : null;
-        }
         wallpaperFading = false;
         wallpaperView.animate().cancel();
         wallpaperView.setAlpha(1f);
-        wallpaperView.showPicture(picture);
+        wallpaperView.showPicture(videoStill != null ? videoStill : homeWallpaper);
     }
 
     /** 视频首帧已经在底下，静帧再淡出，避免中间露黑。 */
@@ -868,71 +840,60 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         return playCovering || isCatalogOpen() || isSearchOpen();
     }
 
-    /** 详情页盖着、片子还没开播：视频继续藏在底下播，返回启动页时画面还在。 */
-    private boolean detailHoldsVideo() {
-        return playPageOpen() && playChromeVisible() && !playHasPicture()
-                && (playDim == null || playDim.getVisibility() != VISIBLE);
-    }
-
-    /** 视频已经在播时，从 Surface 拷一帧做静帧。这台电视上 MetadataRetriever 截不到画面。 */
+    /** 缓存缺失时只截一次正在播放的画面。WallpaperView 已能居中裁切，无需额外的全屏副本。 */
     private void captureVideoStill() {
-        if (stillCopying || videoPath == null || video == null || !video.live()) {
+        if (stillCopying || videoStill != null || videoPath == null || !videoPath.equals(stillPath)
+                || video == null || !video.live()) {
             return;
         }
-        if (videoPath.equals(stillPath) && videoStill != null && !videoStill.isRecycled()) {
-            return;
-        }
-        View surface = video.view();
-        if (!(surface instanceof SurfaceView) || surface.getWidth() <= 0 || surface.getHeight() <= 0) {
+        SurfaceView surface = video.view();
+        if (surface.getWidth() <= 0 || surface.getHeight() <= 0) {
             return;
         }
         stillCopying = true;
         final String path = videoPath;
-        final Bitmap copy = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
+        float scale = Math.min(1f, Math.min(DesignScaleLayout.DESIGN_WIDTH / (float) surface.getWidth(),
+                DesignScaleLayout.DESIGN_HEIGHT / (float) surface.getHeight()));
+        final Bitmap copy = Bitmap.createBitmap(Math.round(surface.getWidth() * scale),
+                Math.round(surface.getHeight() * scale), Bitmap.Config.ARGB_8888);
         try {
-            PixelCopy.request((SurfaceView) surface, copy, new PixelCopy.OnPixelCopyFinishedListener() {
-                @Override
-                public void onPixelCopyFinished(int result) {
+            PixelCopy.request(surface, copy, result -> {
+                if (result != PixelCopy.SUCCESS || !path.equals(videoPath) || !VideoStill.hasPicture(copy)) {
                     stillCopying = false;
-                    if (result != PixelCopy.SUCCESS || !path.equals(videoPath)) {
-                        PosterFace.recycle(copy);
-                        return;
+                    copy.recycle();
+                    if (!path.equals(videoPath)) {
+                        captureVideoStill();
                     }
-                    final Bitmap baked = PosterFace.screen(copy);
-                    PosterFace.recycle(copy);
-                    if (baked == null) {
-                        return;
-                    }
-                    if (videoStill != null && videoStill != baked) {
-                        PosterFace.recycle(videoStill);
-                    }
-                    videoStill = baked;
-                    stillPath = path;
-                    Tasks.io("backdrop-still-save", new Runnable() {
-                        @Override
-                        public void run() {
-                            VideoStill.save(path, baked);
-                        }
-                    });
-                    syncWallpaperView();
-                    invalidate();
+                    return;
                 }
-            }, new Handler(Looper.getMainLooper()));
-        } catch (Throwable error) {
+                Tasks.io("backdrop-still-save", () -> {
+                    VideoStill.save(path, copy);
+                    post(() -> {
+                        stillCopying = false;
+                        if (!path.equals(videoPath) || videoStill != null) {
+                            copy.recycle();
+                            captureVideoStill();
+                            return;
+                        }
+                        videoStill = copy;
+                        syncWallpaperView();
+                    });
+                });
+            }, getHandler());
+        } catch (IllegalArgumentException error) {
             stillCopying = false;
-            PosterFace.recycle(copy);
+            copy.recycle();
             Notice.warn(Notice.ART, "backdrop still copy", error);
         }
     }
 
     /** 架子、片库、搜索、订阅和播放页已经铺满画面，底下的壁纸和视频不用再画。 */
     private boolean coversWallpaper() {
-        return coversHome() || shelfOpen() || isSubscriptionOpen();
+        return coversHome() || (shelfOpen() && backdrop.covering()) || isSubscriptionOpen();
     }
 
-    private void syncCoveredBackdrop() {
+    void syncCoveredBackdrop() {
         syncVideo();
-        syncWallpaperView();
         applyChromeAlpha();
         invalidate();
     }
@@ -971,6 +932,10 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         canvas.clipRect(0, 0, DesignScaleLayout.DESIGN_WIDTH, DesignScaleLayout.DESIGN_HEIGHT);
         super.dispatchDraw(canvas);
         canvas.restore();
+        if (stopAfterDraw) {
+            stopAfterDraw = false;
+            postOnAnimationDelayed(stopCoveredVideo, COVER_COMPOSE_MS);
+        }
     }
 
     @Override

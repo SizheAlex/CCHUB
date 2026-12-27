@@ -9,22 +9,18 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
-import android.view.Gravity;
+import android.text.TextPaint;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 全网影视。第一排是电视剧、电影、综艺，下面是这一类的筛选，再下面是海报。
- * 分类和筛选单独成层；海报钉在硬件层上，换焦只改位移和缩放。
+ * 分类和筛选单独绘制。海报按行复用，只有换图或焦点经过的卡片才需要重绘。
  */
 final class CatalogBoard extends FrameLayout {
     private static final int PAGE = 0xFF353B45;
@@ -70,8 +66,9 @@ final class CatalogBoard extends FrameLayout {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private final String empty;
-    private final Map<String, Bitmap> posters = new HashMap<String, Bitmap>();
-    private final HashSet<String> loading = new HashSet<String>();
+    private final PosterWindow posters = new PosterWindow(this, COLS, FOCUS_W, FOCUS_H,
+            POSTER_RADIUS, this::bindVisiblePosters);
+    private FilmCatalog.Row[] filters = FilmCatalog.rows(FilmCatalog.SERIES);
     private final int[] picks = new int[4];
     private final float[] chipScroll = new float[5];
     private final float[] chipScrollTarget = new float[5];
@@ -116,7 +113,6 @@ final class CatalogBoard extends FrameLayout {
     private final Chase scrollChase = new Chase();
     private final Chase foldChase = new Chase();
     private int filterAlpha = 255;
-    private boolean posterArmed;
     private int requestToken;
     private boolean settled;
     private boolean loadingMore;
@@ -153,10 +149,8 @@ final class CatalogBoard extends FrameLayout {
         clipHost.addView(gridHost, new LayoutParams(LayoutParams.MATCH_PARENT, KEEP_ROWS * ROW_PITCH + 48));
         cover = new View(context);
         cover.setBackgroundColor(PAGE);
-        cover.setLayerType(LAYER_TYPE_HARDWARE, null);
         addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, GRID_TOP));
         chrome = new CatalogChrome(context);
-        chrome.setLayerType(LAYER_TYPE_HARDWARE, null);
         addView(chrome, new LayoutParams(LayoutParams.MATCH_PARENT, GRID_TOP));
         emptyView = new TextView(context);
         emptyView.setText(empty);
@@ -166,8 +160,26 @@ final class CatalogBoard extends FrameLayout {
         emptyView.setIncludeFontPadding(false);
         emptyView.setVisibility(GONE);
         addView(emptyView, LauncherScreen.params(MARGIN, GRID_TOP + 20, 800, 40));
-        for (int i = 0; i < KEEP_ROWS; i++) {
-            rows.add(new Row(context));
+    }
+
+    // 请求数据期间逐帧准备复用行，避免在首次按确认时同步创建整屏控件。
+    private final Runnable prepareRow = new Runnable() {
+        @Override
+        public void run() {
+            if (!open || rows.size() >= KEEP_ROWS) {
+                return;
+            }
+            rows.add(new Row(getContext()));
+            if (rows.size() < KEEP_ROWS) {
+                postOnAnimation(this);
+            }
+        }
+    };
+
+    private void prepareRows() {
+        if (rows.size() < KEEP_ROWS) {
+            removeCallbacks(prepareRow);
+            postOnAnimation(prepareRow);
         }
     }
 
@@ -184,6 +196,7 @@ final class CatalogBoard extends FrameLayout {
         setVisibility(VISIBLE);
         zone = ZONE_KIND;
         kind = FilmCatalog.SERIES;
+        filters = FilmCatalog.rows(kind);
         filterRow = 0;
         gridRow = 0;
         gridCol = 0;
@@ -211,11 +224,10 @@ final class CatalogBoard extends FrameLayout {
         loadingMore = false;
         total = 0;
         fetched = 0;
-        clearPosterViews();
-        PosterFace.recycleAll(posters);
-        loading.clear();
+        posters.clear();
         removeCallbacks(loadLater);
         load(0, false);
+        prepareRows();
         markChromeDirty();
         applyMotion();
     }
@@ -226,10 +238,10 @@ final class CatalogBoard extends FrameLayout {
         requestToken++;
         stopMotion();
         removeCallbacks(loadLater);
-        clearPosterViews();
-        PosterFace.recycleAll(posters);
-        loading.clear();
+        removeCallbacks(prepareRow);
         hideTiles();
+        posters.clear();
+        films = new LauncherContent.Card[0];
     }
 
     void noteCoveredByPlayback() {
@@ -322,6 +334,7 @@ final class CatalogBoard extends FrameLayout {
             return false;
         }
         kind = next;
+        filters = FilmCatalog.rows(kind);
         for (int i = 0; i < picks.length; i++) {
             picks[i] = 0;
         }
@@ -335,7 +348,7 @@ final class CatalogBoard extends FrameLayout {
     }
 
     private boolean moveFilter(int dx, int dy) {
-        FilmCatalog.Row[] rows = FilmCatalog.rows(kind);
+        FilmCatalog.Row[] rows = filters;
         if (dy < 0) {
             if (filterRow == 0) {
                 zone = ZONE_KIND;
@@ -377,7 +390,7 @@ final class CatalogBoard extends FrameLayout {
         if (rows == 0) {
             if (dy < 0) {
                 zone = ZONE_FILTER;
-                filterRow = FilmCatalog.rows(kind).length - 1;
+                filterRow = filters.length - 1;
                 revealChip(filterRow + 1, picks[filterRow]);
                 return true;
             }
@@ -385,7 +398,7 @@ final class CatalogBoard extends FrameLayout {
         }
         if (dy < 0 && gridRow == 0) {
             zone = ZONE_FILTER;
-            filterRow = FilmCatalog.rows(kind).length - 1;
+            filterRow = filters.length - 1;
             revealChip(filterRow + 1, picks[filterRow]);
             return true;
         }
@@ -416,7 +429,9 @@ final class CatalogBoard extends FrameLayout {
             gridCol = 0;
         }
         keepGridVisible();
-        ensureVisible();
+        if (dy != 0) {
+            ensureVisible();
+        }
         if (dy > 0) {
             maybeMore();
         }
@@ -530,52 +545,7 @@ final class CatalogBoard extends FrameLayout {
     }
 
     private void ensureVisible() {
-        int rows = rowCount();
-        int first = Math.max(0, gridRow - 1);
-        int last = Math.min(rows - 1, gridRow + 2);
-        for (int row = last; row >= first; row--) {
-            int cols = colsInRow(row);
-            for (int col = cols - 1; col >= 0; col--) {
-                requestPoster(cardAt(row, col));
-            }
-        }
-    }
-
-    private void requestPoster(LauncherContent.Card card) {
-        if (card == null || card.picture == null || card.picture.length() == 0) {
-            return;
-        }
-        final String picture = card.picture;
-        if (posters.get(picture) != null || !loading.add(picture)) {
-            return;
-        }
-        PosterLoader.loadFace(this, picture, 480, 1500000, FOCUS_W, FOCUS_H, POSTER_RADIUS,
-                new PosterLoader.Ready() {
-                    @Override
-                    public void onReady(Bitmap face) {
-                        loading.remove(picture);
-                        if (face != null && open) {
-                            posters.put(picture, face);
-                            armPoster();
-                        } else {
-                            PosterFace.recycle(face);
-                        }
-                    }
-                });
-    }
-
-    private void armPoster() {
-        if (posterArmed) {
-            return;
-        }
-        posterArmed = true;
-        postOnAnimation(new Runnable() {
-            @Override
-            public void run() {
-                posterArmed = false;
-                bindVisiblePosters();
-            }
-        });
+        posters.show(films, gridRow);
     }
 
     private void applyMotion() {
@@ -617,14 +587,8 @@ final class CatalogBoard extends FrameLayout {
     private void layoutTiles() {
         float origin = gridOrigin(filterFold);
         float clipTop = Math.max(KIND_Y + KIND_H + 4f, origin - 24f);
-        int coverH = Math.round(clipTop);
-        if (cover.getLayoutParams().height != coverH) {
-            cover.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, coverH));
-        }
-        int chromeH = filterFold > 0.98f ? GRID_FOLDED : GRID_TOP;
-        if (chrome.getLayoutParams().height != chromeH) {
-            chrome.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, chromeH));
-        }
+        // 遮挡层尺寸固定，只平移底边，避免折叠时每帧触发整棵视图树重新布局。
+        cover.setTranslationY(Math.round(clipTop) - GRID_TOP);
         emptyView.setY(origin + 20f);
         boolean showEmpty = settled && films.length == 0;
         emptyView.setVisibility(showEmpty ? VISIBLE : GONE);
@@ -659,7 +623,9 @@ final class CatalogBoard extends FrameLayout {
 
     private void hideTiles() {
         for (int i = 0; i < rows.size(); i++) {
-            rows.get(i).hide();
+            if (rows.get(i).row >= 0) {
+                rows.get(i).hide();
+            }
         }
     }
 
@@ -675,13 +641,10 @@ final class CatalogBoard extends FrameLayout {
                 return rows.get(i);
             }
         }
-        return rows.get(0);
-    }
-
-    private void clearPosterViews() {
-        for (int i = 0; i < tiles.size(); i++) {
-            tiles.get(i).clearPoster();
-        }
+        // 本地数据可能比准备任务更早到达，按需补足当前可见的行。
+        Row slot = new Row(getContext());
+        rows.add(slot);
+        return slot;
     }
 
     private void drawFocusPill(Canvas canvas) {
@@ -723,7 +686,7 @@ final class CatalogBoard extends FrameLayout {
         canvas.save();
         canvas.clipRect(0, KIND_Y + KIND_H + 8, RIGHT, origin);
         filterAlpha = filterFold > 0.02f ? Math.round(255f * (1f - filterFold)) : 255;
-        FilmCatalog.Row[] rows = FilmCatalog.rows(kind);
+        FilmCatalog.Row[] rows = filters;
         for (int r = 0; r < rows.length; r++) {
             float y = FILTER_Y + r * FILTER_PITCH - shift;
             paint.setTextAlign(Paint.Align.LEFT);
@@ -799,7 +762,7 @@ final class CatalogBoard extends FrameLayout {
             textSize = 30;
             height = KIND_H;
         } else {
-            FilmCatalog.Row filter = FilmCatalog.rows(kind)[row - 1];
+            FilmCatalog.Row filter = filters[row - 1];
             text = filter.choices[index].name;
             textSize = 24;
             height = FILTER_H;
@@ -895,7 +858,7 @@ final class CatalogBoard extends FrameLayout {
             return;
         }
         motionStamp = -1L;
-        motion = new FrameMotion() {
+        motion = new FrameMotion(this) {
             @Override
             boolean onFrame(long elapsedMs) {
                 float dt = motionStamp < 0L ? 0.016f : (elapsedMs - motionStamp) / 1000f;
@@ -1080,7 +1043,6 @@ final class CatalogBoard extends FrameLayout {
         final Tile[] cells = new Tile[COLS];
         int row = -1;
         float lastY = Float.NaN;
-        float lastZ = -1f;
 
         Row(Context context) {
             host = new FrameLayout(context);
@@ -1088,7 +1050,7 @@ final class CatalogBoard extends FrameLayout {
             host.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, ROW_PITCH + 24));
             gridHost.addView(host);
             for (int i = 0; i < COLS; i++) {
-                cells[i] = new Tile(context, host);
+                cells[i] = new Tile(context, host, i);
                 tiles.add(cells[i]);
             }
             hide();
@@ -1104,216 +1066,133 @@ final class CatalogBoard extends FrameLayout {
                 host.setVisibility(VISIBLE);
             }
             int cols = colsInRow(next);
-            Tile raised = null;
-            float best = 0f;
             for (int col = 0; col < COLS; col++) {
                 if (col < cols) {
                     int index = next * COLS + col;
-                    cells[col].bind(index, films[index]);
-                    cells[col].place(col);
-                    float near = focusNear(col, next);
-                    if (near > best) {
-                        best = near;
-                        raised = cells[col];
+                    Tile cell = cells[col];
+                    if (cell.index != index || cell.bound != films[index]) {
+                        cell.bind(index, films[index]);
                     }
+                    cell.syncFocus();
                 } else if (cells[col].index >= 0) {
                     cells[col].hide();
                 }
-            }
-            if (raised != null) {
-                raised.raise();
             }
         }
 
         void hide() {
             row = -1;
             lastY = Float.NaN;
-            lastZ = -1f;
-            host.setVisibility(GONE);
+            host.setVisibility(INVISIBLE);
             for (int i = 0; i < COLS; i++) {
                 cells[i].hide();
             }
         }
     }
 
-    private final class Tile {
-        final FrameLayout plate;
-        final ImageView art;
-        final TextView score;
-        final TextView caption;
-        final GradientDrawable face;
-        final GradientDrawable scoreFace;
-        int index = -1;
-        String picture = "";
-        float lastX = Float.NaN;
-        float lastY = Float.NaN;
-        float lastScale = Float.NaN;
-        float lastCapX = Float.NaN;
-        float lastCapY = Float.NaN;
-        int lastCapColor = 0;
-        float lastZ = -1f;
+    // 每张卡片只占一个绘制节点。分数、标题和无图占位都不再触发子视图布局。
+    private final TextPaint titlePaint = cardText(24f);
+    private final TextPaint ratingPaint = cardText(22f);
+    private final Paint artPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final RectF artBounds = new RectF(0, 0, FOCUS_W, FOCUS_H);
+    private final float ratingBaseline = FOCUS_H - 21f - (ratingPaint.ascent() + ratingPaint.descent()) / 2f;
+    private final float titleBaseline = 6f - titlePaint.ascent();
 
-        Tile(Context context, FrameLayout parent) {
-            plate = new FrameLayout(context);
-            face = new GradientDrawable();
-            face.setColor(POSTER);
-            face.setCornerRadius(POSTER_RADIUS);
-            plate.setBackground(face);
-            plate.setLayoutParams(new LayoutParams(FOCUS_W, FOCUS_H));
-            plate.setPivotX(FOCUS_W / 2f);
-            plate.setPivotY(FOCUS_H / 2f);
-            plate.setScaleX(REST_SCALE);
-            plate.setScaleY(REST_SCALE);
-            plate.setLayerType(LAYER_TYPE_HARDWARE, null);
-            art = new ImageView(context);
-            art.setScaleType(ImageView.ScaleType.FIT_XY);
-            plate.addView(art, new LayoutParams(FOCUS_W, FOCUS_H));
-            score = new TextView(context);
-            score.setTextColor(Color.WHITE);
-            score.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22);
-            score.setTypeface(medium);
-            score.setIncludeFontPadding(false);
-            score.setGravity(Gravity.CENTER);
-            score.setPadding(10, 0, 10, 0);
-            score.setMinWidth(76);
-            scoreFace = new GradientDrawable();
-            scoreFace.setColor(0xB3000000);
-            scoreFace.setCornerRadii(new float[]{0f, 0f, 8f, 8f, 0f, 0f, POSTER_RADIUS, POSTER_RADIUS});
-            score.setBackground(scoreFace);
-            FrameLayout.LayoutParams scoreParams = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, 42, Gravity.BOTTOM | Gravity.START);
-            plate.addView(score, scoreParams);
-            caption = new TextView(context);
-            caption.setTextColor(REST);
-            caption.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 24);
-            caption.setTypeface(medium);
-            caption.setIncludeFontPadding(false);
-            caption.setSingleLine(true);
-            caption.setEllipsize(TextUtils.TruncateAt.END);
-            caption.setLayoutParams(new LayoutParams(FOCUS_W, 36));
-            parent.addView(plate);
-            parent.addView(caption);
+    private TextPaint cardText(float size) {
+        TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        text.setTypeface(medium);
+        text.setTextSize(size);
+        text.setColor(Color.WHITE);
+        return text;
+    }
+
+    private final class Tile extends View {
+        final GradientDrawable badge = new GradientDrawable();
+        int index = -1;
+        LauncherContent.Card bound;
+        Bitmap displayed;
+        String picture = "";
+        String title = "";
+        String rating = "";
+        float ratingX;
+        float near;
+
+        Tile(Context context, FrameLayout parent, int col) {
+            super(context);
+            badge.setColor(0xB3000000);
+            badge.setCornerRadii(new float[]{0f, 0f, 8f, 8f, 0f, 0f, POSTER_RADIUS, POSTER_RADIUS});
+            int inset = (FOCUS_W - CARD_W) / 2;
+            parent.addView(this, LauncherScreen.params(MARGIN + col * PITCH - inset,
+                    20 + (CARD_H - FOCUS_H) / 2, FOCUS_W + inset, FOCUS_H + 42));
             hide();
         }
 
         void bind(int next, LauncherContent.Card card) {
-            String nextPicture = card == null || card.picture == null ? "" : card.picture;
-            String nextCaption = CatalogBoard.this.caption(card);
-            String value = card == null || card.score == null ? "" : card.score;
-            if (index != next || !picture.equals(nextPicture)
-                    || !nextCaption.contentEquals(caption.getText())
-                    || !value.contentEquals(score.getText())) {
-                index = next;
-                picture = nextPicture;
-                caption.setText(nextCaption);
-                if (value.length() == 0) {
-                    score.setText("");
-                    score.setVisibility(GONE);
-                } else {
-                    score.setText(value);
-                    score.setVisibility(VISIBLE);
-                }
-                refreshPoster();
+            bound = card;
+            index = next;
+            picture = card == null || card.picture == null ? "" : card.picture;
+            displayed = posters.get(picture);
+            String full = caption(card);
+            title = TextUtils.ellipsize(full, titlePaint, FOCUS_W, TextUtils.TruncateAt.END).toString();
+            rating = card == null || card.score == null ? "" : card.score;
+            if (!rating.isEmpty()) {
+                float textWidth = ratingPaint.measureText(rating);
+                int width = Math.max(76, (int) Math.ceil(textWidth) + 20);
+                ratingX = (width - textWidth) / 2f;
+                badge.setBounds(0, FOCUS_H - 42, width, FOCUS_H);
             }
-            if (plate.getVisibility() != VISIBLE) {
-                plate.setVisibility(VISIBLE);
-            }
-            if (caption.getVisibility() != VISIBLE) {
-                caption.setVisibility(VISIBLE);
-            }
-            syncFocus();
+            setContentDescription(rating.isEmpty() ? full : full + " " + rating);
+            setVisibility(VISIBLE);
+            invalidate();
         }
 
         void syncFocus() {
-            if (index < 0) {
-                return;
+            float value = focusNear(index % COLS, index / COLS);
+            if (near != value) {
+                near = value;
+                invalidate();
             }
-            int col = index % COLS;
-            int row = index / COLS;
-            float near = focusNear(col, row);
-            float scale = REST_SCALE + (1f - REST_SCALE) * near;
-            if (lastScale != scale) {
-                plate.setScaleX(scale);
-                plate.setScaleY(scale);
-                lastScale = scale;
-            }
-            float width = CARD_W + (FOCUS_W - CARD_W) * near;
-            float height = CARD_H + (FOCUS_H - CARD_H) * near;
-            float left = MARGIN + col * PITCH + (CARD_W - width) / 2f;
-            float top = 20f + (CARD_H - height) / 2f;
-            float capY = top + height + 6f;
-            if (lastCapX != left) {
-                caption.setX(left);
-                lastCapX = left;
-            }
-            if (lastCapY != capY) {
-                caption.setY(capY);
-                lastCapY = capY;
-            }
-            int capW = Math.round(width);
-            LayoutParams capParams = (LayoutParams) caption.getLayoutParams();
-            if (capParams.width != capW) {
-                capParams.width = capW;
-                caption.setLayoutParams(capParams);
-            }
-            int color = blend(REST, Color.WHITE, near);
-            if (lastCapColor != color) {
-                caption.setTextColor(color);
-                lastCapColor = color;
-            }
-        }
-
-        void raise() {
-            plate.bringToFront();
-            caption.bringToFront();
         }
 
         void refreshPoster() {
-            if (index < 0) {
-                return;
-            }
-            Bitmap bitmap = picture.length() == 0 ? null : posters.get(picture);
-            if (bitmap == null || bitmap.isRecycled()) {
-                art.setImageDrawable(null);
-                art.setVisibility(GONE);
-            } else {
-                art.setImageBitmap(bitmap);
-                art.setVisibility(VISIBLE);
+            if (index >= 0 && displayed == null) {
+                displayed = posters.get(picture);
+                if (displayed != null) {
+                    invalidate();
+                }
             }
         }
 
-        void place(int col) {
-            float focusLeft = MARGIN + col * PITCH + (CARD_W - FOCUS_W) / 2f;
-            float focusTop = 20f + (CARD_H - FOCUS_H) / 2f;
-            if (lastX != focusLeft) {
-                plate.setX(focusLeft);
-                lastX = focusLeft;
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float scale = REST_SCALE + (1f - REST_SCALE) * near;
+            float left = FOCUS_W * (1f - scale) / 2f;
+            float top = FOCUS_H * (1f - scale) / 2f;
+            canvas.save();
+            canvas.translate(left, top);
+            canvas.scale(scale, scale);
+            if (displayed == null || displayed.isRecycled()) {
+                artPaint.setColor(POSTER);
+                canvas.drawRoundRect(artBounds, POSTER_RADIUS, POSTER_RADIUS, artPaint);
+            } else {
+                canvas.drawBitmap(displayed, null, artBounds, artPaint);
             }
-            if (lastY != focusTop) {
-                plate.setY(focusTop);
-                lastY = focusTop;
+            if (!rating.isEmpty()) {
+                badge.draw(canvas);
+                canvas.drawText(rating, ratingX, ratingBaseline, ratingPaint);
             }
-            syncFocus();
+            canvas.restore();
+            titlePaint.setColor(blend(REST, Color.WHITE, near));
+            canvas.drawText(title, left, FOCUS_H - top + titleBaseline, titlePaint);
         }
 
         void hide() {
+            bound = null;
+            displayed = null;
             index = -1;
-            picture = "";
-            lastX = Float.NaN;
-            lastY = Float.NaN;
-            lastScale = Float.NaN;
-            lastCapX = Float.NaN;
-            lastCapY = Float.NaN;
-            lastCapColor = 0;
-            lastZ = -1f;
-            plate.setScaleX(REST_SCALE);
-            plate.setScaleY(REST_SCALE);
-            plate.setVisibility(GONE);
-            caption.setVisibility(GONE);
-        }
-
-        void clearPoster() {
-            art.setImageDrawable(null);
+            title = rating = picture = "";
+            setContentDescription(null);
+            setVisibility(INVISIBLE);
         }
     }
 }

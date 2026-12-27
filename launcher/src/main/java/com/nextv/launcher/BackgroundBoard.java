@@ -377,13 +377,6 @@ final class BackgroundBoard {
             return;
         }
         HomeBackdrop.useVideo(screen.getContext(), video.id, target);
-        Tasks.io("backdrop-still", new Runnable() {
-            @Override
-            public void run() {
-                Bitmap still = VideoStill.load(target.getAbsolutePath());
-                PosterFace.recycle(still);
-            }
-        });
         changed(R.string.background_video_set);
     }
 

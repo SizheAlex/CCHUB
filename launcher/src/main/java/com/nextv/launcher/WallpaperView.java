@@ -15,11 +15,19 @@ final class WallpaperView extends View {
     private final Rect src = new Rect();
     private final Rect dst = new Rect(0, 0, DesignScaleLayout.DESIGN_WIDTH, DesignScaleLayout.DESIGN_HEIGHT);
     private Bitmap picture;
+    private Runnable afterDraw;
 
     WallpaperView(Context context) {
         super(context);
         setWillNotDraw(false);
-        setLayerType(LAYER_TYPE_HARDWARE, null);
+        // 硬件层在部分电视上盖不住 SurfaceView 挖出来的洞，回来会先露一帧黑底。
+        setLayerType(LAYER_TYPE_NONE, null);
+    }
+
+    // 只绘制一张图片，淡出时可以直接调整图片透明度。
+    @Override
+    public boolean hasOverlappingRendering() {
+        return false;
     }
 
     void setPicture(Bitmap next) {
@@ -39,6 +47,14 @@ final class WallpaperView extends View {
         }
     }
 
+    /** 先提交盖住整个窗口的一帧，再让系统创建独立的视频图层。 */
+    void afterNextDraw(Runnable action) {
+        afterDraw = action;
+        if (action != null) {
+            invalidate();
+        }
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (picture == null || picture.isRecycled()) {
@@ -54,5 +70,9 @@ final class WallpaperView extends View {
         int top = Math.max(0, (height - cropHeight) / 2);
         src.set(left, top, Math.min(width, left + cropWidth), Math.min(height, top + cropHeight));
         canvas.drawBitmap(picture, src, dst, paint);
+        if (afterDraw != null) {
+            postOnAnimation(afterDraw);
+            afterDraw = null;
+        }
     }
 }

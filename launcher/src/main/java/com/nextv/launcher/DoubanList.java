@@ -186,17 +186,17 @@ final class DoubanList {
             return cover;
         }
         JSONObject pic = subject.optJSONObject("pic");
-        if (pic == null) {
-            return "";
+        if (pic != null) {
+            String large = pic.optString("large", "");
+            if (large.startsWith("http")) {
+                return large;
+            }
+            String normal = pic.optString("normal", "");
+            if (normal.startsWith("http")) {
+                return normal;
+            }
         }
-        String large = pic.optString("large", "");
-        if (large.startsWith("http")) {
-            return large;
-        }
-        String normal = pic.optString("normal", "");
-        if (normal.startsWith("http")) {
-            return normal;
-        }
+        // 部分榜单只返回 cover.url，没有 pic 字段。
         JSONObject coverObject = subject.optJSONObject("cover");
         if (coverObject == null) {
             return "";

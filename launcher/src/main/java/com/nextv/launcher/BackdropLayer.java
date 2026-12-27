@@ -29,7 +29,7 @@ final class BackdropLayer {
     private String backdropId = "";
     private String[] backdropUrls = new String[0];
     private int backdropCursor;
-    private int backdropTicket;
+    private volatile int backdropTicket;
     private final Runnable backdropTick = new Runnable() {
         @Override
         public void run() {
@@ -92,6 +92,17 @@ final class BackdropLayer {
         screen.postDelayed(backdropTick, BACKDROP_HOLD_MS);
     }
 
+    /** 架子刚打开时先铺一层不透明底色，避免背景图还没烘焙好就露出黑底。 */
+    void showPlaceholder() {
+        ensureBackdrop();
+        if (backdropBack.getAlpha() > 0.01f || backdropFront.getAlpha() > 0.01f) {
+            return;
+        }
+        backdropFront.setBackgroundColor(FILL);
+        backdropFront.setAlpha(1f);
+        backdropFront.setVisibility(View.VISIBLE);
+    }
+
     void clearBackdrop() {
         backdropTicket++;
         backdropId = "";
@@ -106,6 +117,8 @@ final class BackdropLayer {
             backdropBack.setAlpha(0f);
             backdropFront.setAlpha(0f);
             hideIdleBackdrop();
+            backdropBack.setPicture(null);
+            backdropFront.setPicture(null);
         }
     }
 
@@ -153,6 +166,11 @@ final class BackdropLayer {
         }
         PosterLoader.loadBackdropBitmap(screen, url, new PosterLoader.Ready() {
             @Override
+            public boolean active() {
+                return ticket == backdropTicket;
+            }
+
+            @Override
             public void onReady(Bitmap source) {
                 if (ticket != backdropTicket || !screen.shelfOpen() || screen.playPageOpen()) {
                     return;
@@ -166,7 +184,15 @@ final class BackdropLayer {
         Tasks.io("shelf-backdrop", new Runnable() {
             @Override
             public void run() {
+                if (ticket != backdropTicket) {
+                    return;
+                }
                 final Bitmap baked = bake(source);
+                if (ticket != backdropTicket) {
+                    baked.recycle();
+                    return;
+                }
+                baked.prepareToDraw();
                 Tasks.main(new Runnable() {
                     @Override
                     public void run() {
@@ -179,6 +205,7 @@ final class BackdropLayer {
 
     private void showBaked(int ticket, Bitmap baked) {
         if (ticket != backdropTicket || !screen.shelfOpen() || screen.playPageOpen() || baked == null) {
+            PosterFace.recycle(baked);
             return;
         }
         ShelfBackdropView incoming = backdropBack.getAlpha() <= backdropFront.getAlpha()
@@ -190,10 +217,22 @@ final class BackdropLayer {
             incoming.setAlpha(1f);
             incoming.setVisibility(View.VISIBLE);
             outgoing.setAlpha(0f);
+            outgoing.setPicture(null);
             hideIdleBackdrop();
+            screen.syncCoveredBackdrop();
             return;
         }
         animateBackdrop(incoming, 1f, outgoing, 0f);
+        screen.syncCoveredBackdrop();
+    }
+
+    boolean covering() {
+        return pictured(backdropBack) || pictured(backdropFront);
+    }
+
+    private static boolean pictured(ShelfBackdropView view) {
+        return view != null && view.getVisibility() == View.VISIBLE && view.getAlpha() > 0.01f
+                && view.picture() != null && !view.picture().isRecycled();
     }
 
     private void animateBackdrop(final ShelfBackdropView first, final float firstEnd,
@@ -229,6 +268,7 @@ final class BackdropLayer {
                     return;
                 }
                 hideIdleBackdrop();
+                screen.syncCoveredBackdrop();
             }
         });
         backdropAnimator = animator;
@@ -250,12 +290,17 @@ final class BackdropLayer {
 
     /** 把底色、横图、左右遮罩和底部渐隐画进一张图，之后只贴图。 */
     static Bitmap bake(Bitmap source) {
-        int width = DesignScaleLayout.DESIGN_WIDTH;
-        int height = DesignScaleLayout.DESIGN_HEIGHT;
+        // 按横图实际能提供的细节合成，避免把小图放大到 1080p 再上传。
+        // 纯渐变只需要 256×144。最终显示尺寸始终由 ShelfBackdropView 决定。
+        boolean hasImage = source != null && !source.isRecycled();
+        int units = hasImage ? Math.min(DesignScaleLayout.DESIGN_WIDTH / 16,
+                Math.max(16, Math.min(source.getWidth() / 16, source.getHeight() / 9))) : 16;
+        int width = units * 16;
+        int height = units * 9;
         Bitmap baked = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(baked);
         canvas.drawColor(FILL);
-        if (source != null && !source.isRecycled()) {
+        if (hasImage) {
             Paint image = new Paint(Paint.FILTER_BITMAP_FLAG);
             int srcW = source.getWidth();
             int srcH = source.getHeight();

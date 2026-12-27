@@ -5,6 +5,7 @@ import android.app.Activity;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,7 +15,8 @@ import java.util.Map;
 
 /** 影片搜索：豆瓣和网络源各留一份，不并到一起。源搜索只问播放器进程，不打开播放页。 */
 final class DockSearch {
-    private static Activity host;
+    // 仅用于取消播放器的搜索，不能让静态字段延长整个页面的生命周期。
+    private static WeakReference<Activity> host = new WeakReference<>(null);
     private static int token;
     /** rexxar 回 403 后先别再打它，改用 subject_suggest。 */
     private static long rexxarBlockedUntil;
@@ -32,7 +34,7 @@ final class DockSearch {
     static void query(final Activity activity, String keyword, final SourceCatalog.VideoListener listener) {
         final int mine = ++token;
         final String word = keyword == null ? "" : keyword.trim();
-        host = activity;
+        host = new WeakReference<>(activity);
         if (listener == null || activity == null) {
             return;
         }
@@ -123,7 +125,9 @@ final class DockSearch {
 
     static void cancel() {
         token++;
-        PlayerKernel.cancelFilms(host);
+        Activity activity = host.get();
+        host.clear();
+        PlayerKernel.cancelFilms(activity);
     }
 
     private static void publish(final Activity activity, final SourceCatalog.VideoListener listener, final int mine,
