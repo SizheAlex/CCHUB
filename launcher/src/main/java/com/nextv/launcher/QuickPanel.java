@@ -4,17 +4,21 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ReplacementSpan;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 /**
@@ -79,6 +83,7 @@ final class QuickPanel {
     private int configIndex = -1;
     private int backgroundIndex = -1;
     private int sourceIndex = -1;
+    private int homeIndex = -1;
 
     boolean isConfigSelected() {
         return quickRows != null && quickIndex == configIndex;
@@ -90,6 +95,16 @@ final class QuickPanel {
 
     boolean isSourceSelected() {
         return quickRows != null && quickIndex == sourceIndex;
+    }
+
+    boolean isHomeSelected() {
+        return quickOpen && quickRows != null && quickIndex == homeIndex;
+    }
+
+    void refreshHome() {
+        if (quickOpen && quickRows != null) {
+            quickRows[homeIndex].setHomeEnabled(HomeMode.enabled(screen.getContext()));
+        }
     }
 
     void setBackgroundRow() {
@@ -167,6 +182,8 @@ final class QuickPanel {
         sourceIndex = items.size();
         items.add(new QuickItem(R.drawable.ic_play, Text.of(screen.getContext(), R.string.quick_source_priority),
                 null));
+        homeIndex = items.size();
+        items.add(new QuickItem(R.drawable.ic_home, Text.of(screen.getContext(), R.string.quick_home), ""));
         DeviceStatus.Row network = DeviceStatus.network(screen.getContext());
         if (network != null) {
             items.add(new QuickItem(R.drawable.ic_wifi, network.title, network.status));
@@ -180,7 +197,7 @@ final class QuickPanel {
         }
         quickRows = new QuickRow[items.size()];
         for (int i = 0; i < items.size(); i++) {
-            quickRows[i] = new QuickRow(items.get(i), QUICK_TOP + QUICK_PITCH * i);
+            quickRows[i] = new QuickRow(items.get(i), QUICK_TOP + QUICK_PITCH * i, i == homeIndex);
         }
         GradientDrawable cursorFace = new GradientDrawable();
         cursorFace.setCornerRadius(44f);
@@ -210,6 +227,7 @@ final class QuickPanel {
         if (open) {
             quickIndex = 0;
             quickFocus = 0f;
+            refreshHome();
             placeQuick();
             showQuick(true);
         }
@@ -468,8 +486,9 @@ final class QuickPanel {
         private final ImageView icon;
         private final TextView title;
         private final TextView status;
+        private final Switch homeSwitch;
 
-        QuickRow(QuickItem item, int top) {
+        QuickRow(QuickItem item, int top, boolean home) {
             face = new GradientDrawable();
             face.setCornerRadius(44f);
             face.setColor(screen.getContext().getColor(R.color.quick_row));
@@ -485,10 +504,53 @@ final class QuickPanel {
             }
             plate.setLayoutParams(LauncherScreen.params(ROW_LEFT, top, ROW_WIDTH, 72));
             icon.setLayoutParams(LauncherScreen.params(1496, top + 20, 32, 32));
-            title.setLayoutParams(LauncherScreen.params(1548, item.status == null ? top + 22 : top + 12, 300, 28));
+            int textWidth = home ? 224 : 300;
+            title.setLayoutParams(LauncherScreen.params(1548, item.status == null ? top + 22 : top + 12, textWidth, 28));
             if (status != null) {
-                status.setLayoutParams(LauncherScreen.params(1548, top + 38, 300, 22));
+                status.setLayoutParams(LauncherScreen.params(1548, top + 38, textWidth, 22));
             }
+            if (home) {
+                homeSwitch = new Switch(screen.getContext());
+                homeSwitch.setContentDescription(item.title);
+                homeSwitch.setFocusable(false);
+                homeSwitch.setClickable(false);
+                homeSwitch.setBackground(null);
+                homeSwitch.setShowText(false);
+                // 使用设计稿坐标，避免不同电视把系统开关按密度放得过大。
+                homeSwitch.setMinHeight(0);
+                homeSwitch.setMinWidth(0);
+                homeSwitch.setPadding(0, 0, 0, 0);
+                homeSwitch.setSwitchMinWidth(48);
+                GradientDrawable track = new GradientDrawable();
+                track.setSize(48, 26);
+                track.setCornerRadius(13f);
+                track.setColor(Color.WHITE);
+                homeSwitch.setTrackDrawable(track);
+                // 内缩圆点本身，避免系统同时裁掉轨道边缘，白色焦点下仍可辨认。
+                ShapeDrawable thumb = new ShapeDrawable(new OvalShape() {
+                    @Override
+                    public void draw(Canvas canvas, Paint paint) {
+                        canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, 9f, paint);
+                    }
+                });
+                thumb.setIntrinsicWidth(24);
+                thumb.setIntrinsicHeight(26);
+                thumb.getPaint().setColor(Color.WHITE);
+                homeSwitch.setThumbDrawable(thumb);
+                homeSwitch.setThumbTintList(null);
+                homeSwitch.setSplitTrack(false);
+                homeSwitch.setTrackTintList(new ColorStateList(
+                        new int[][]{ {android.R.attr.state_checked}, {} },
+                        new int[]{0xFF20985D, 0xFF848A93}));
+                homeSwitch.setLayoutParams(LauncherScreen.params(ROW_RIGHT - 72, top + 23, 48, 26));
+            } else {
+                homeSwitch = null;
+            }
+        }
+
+        void setHomeEnabled(boolean enabled) {
+            homeSwitch.setChecked(enabled);
+            status.setText(Text.of(screen.getContext(), enabled ? R.string.home_on : R.string.home_off));
         }
 
         void attachPlate(FrameLayout parent) {
@@ -501,12 +563,18 @@ final class QuickPanel {
             if (status != null) {
                 parent.addView(status);
             }
+            if (homeSwitch != null) {
+                parent.addView(homeSwitch);
+            }
         }
 
         void setOffset(float offset) {
             plate.setTranslationY(offset);
             icon.setTranslationY(offset);
             title.setTranslationY(offset);
+            if (homeSwitch != null) {
+                homeSwitch.setTranslationY(offset);
+            }
             if (status != null) {
                 status.setTranslationY(offset);
             }
@@ -530,6 +598,9 @@ final class QuickPanel {
 
         void setShown(boolean shown) {
             int visibility = shown ? View.VISIBLE : View.GONE;
+            if (homeSwitch != null) {
+                homeSwitch.setVisibility(visibility);
+            }
             plate.setVisibility(visibility);
             icon.setVisibility(visibility);
             title.setVisibility(visibility);
@@ -539,6 +610,9 @@ final class QuickPanel {
         }
 
         void setFade(float amount) {
+            if (homeSwitch != null) {
+                homeSwitch.setAlpha(amount);
+            }
             plate.setAlpha(amount);
             icon.setAlpha(amount);
             title.setAlpha(amount);

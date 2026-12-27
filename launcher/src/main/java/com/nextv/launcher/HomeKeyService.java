@@ -12,8 +12,32 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * 服务没开时一切照旧，由 {@link HomeActivity} 接系统的 Home。
  */
 public final class HomeKeyService extends AccessibilityService {
-    /** 这一次 Home 交还给系统处理（拿不到前台窗口时）。 */
-    private boolean passThrough;
+    // 服务与桌面在同一进程，连接状态只在主线程读写，不持有服务实例。
+    private static boolean connected;
+    private boolean handling;
+
+    static boolean connected() {
+        return connected;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        connected = true;
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        connected = false;
+        handling = false;
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        connected = false;
+        super.onDestroy();
+    }
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
@@ -21,14 +45,18 @@ public final class HomeKeyService extends AccessibilityService {
             return false;
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            String active = activePackage();
-            Notice.info(Notice.SHELL, "home key over " + active);
-            passThrough = active == null;
-            if (!passThrough) {
+            // 关闭时不读取其他应用的窗口。按下、重复、抬起统一交给同一方。
+            String active = HomeMode.handlesKey(this) ? activePackage() : null;
+            handling = active != null;
+            if (handling) {
                 callDock(!getPackageName().equals(active));
             }
         }
-        return !passThrough;
+        boolean consume = handling;
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            handling = false;
+        }
+        return consume;
     }
 
     private void callDock(boolean overApp) {
