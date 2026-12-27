@@ -120,7 +120,12 @@
     <string name="background_download_failed">视频下载失败，请检查网络后再试</string>
     <string name="background_image_set">已换成图片背景</string>
     <string name="background_video_set">已换成视频背景</string>
-    <string name="home_key_service_desc">遥控器 Home 键直接呼出 CCHub，不再等系统的双击判定。</string>
+    <string name="home_key_service_desc">允许遥控器主页键打开 CCHub。可在 CCHub 的菜单面板切换回系统桌面。</string>
+    <string name="quick_home">CCHub 桌面</string>
+    <string name="home_on">已开启 · 主页键打开 CCHub</string>
+    <string name="home_off">已关闭 · 主页键返回系统桌面</string>
+    <string name="home_no_alternative">未找到其他可用桌面，请先在系统设置中启用原来的桌面。</string>
+    <string name="home_choose_manually">请在系统设置中选择默认桌面，或在无障碍设置中启用 CCHub 主页键服务。</string>
     <string name="quick_castable">可投屏</string>
     <string name="device_network">网络</string>
     <string name="device_disconnected">未连接</string>

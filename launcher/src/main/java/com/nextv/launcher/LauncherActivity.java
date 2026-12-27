@@ -516,6 +516,7 @@ public final class LauncherActivity extends Activity {
         super.onResume();
         boolean wasHidden = hidden;
         hidden = false;
+        screen.quick.refreshHome();
         applyBackdrop();
         screen.setVideoActive(true);
         // 收 Home 时系统只是短暂 pause 一下，全屏壁纸状态要保留。
@@ -895,6 +896,16 @@ public final class LauncherActivity extends Activity {
 
     private boolean handleQuickKey(KeyEvent event) {
         int keyCode = event.getKeyCode();
+        if (screen.quick.isHomeSelected() && (isConfirm(keyCode)
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                boolean enable = isConfirm(keyCode) ? !HomeMode.enabled(this)
+                        : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
+                HomeMode.setEnabled(this, enable);
+                screen.quick.refreshHome();
+            }
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             int direction = keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
