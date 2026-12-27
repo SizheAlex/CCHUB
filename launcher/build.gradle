@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.library'
+}
+
+def integrations = new Properties()
+def configFile = rootProject.file('cchub.properties')
+if (configFile.isFile()) {
+    configFile.withReader('UTF-8') { integrations.load(it) }
+}
+
+android {
+    namespace 'com.nextv.launcher'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        minSdk 26
+        ['DOUBAN_API_KEY', 'PIXABAY_KEY', 'KTCP_HISTORY_KEY'].each { name ->
+            buildConfigField 'String', name, groovy.json.JsonOutput.toJson(integrations.getProperty(name, '').trim())
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    sourceSets {
+        // 单测的支撑类（xyz.doikki 桩、FakeKernel 等）放在 testSupport 下。
+        test {
+            java.srcDirs += 'src/testSupport/java'
+        }
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    // launcher 只依赖 Android SDK；org.json 在 android.jar 里是 stub，单测要真实现。
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20231013'
+}

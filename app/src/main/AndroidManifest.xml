@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="35" />
+
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <queries>
+        <package android:name="com.nextv.player" />
+        <package android:name="com.huanwang.activityapi" />
+        <package android:name="com.ktcp.video" />
+        <package android:name="com.cibn.tv" />
+        <package android:name="com.xiaodianshi.tv.yst" />
+        <package android:name="com.tcl.qiyiguo" />
+        <package android:name="com.ktcp.csvideo" />
+        <package android:name="com.hunantv.market" />
+        <package android:name="com.mgtv.tv" />
+        <package android:name="com.newtv.cboxtv" />
+        <package android:name="cn.miguvideo.migutv" />
+        <package android:name="com.cmcc.cmvideo" />
+        <package android:name="com.cibn.tv.konka" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:banner="@drawable/banner"
+        android:icon="@drawable/icon"
+        android:label="@string/nextv_app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.NexTV">
+
+        <!-- 组件类都在 :launcher 模块里，清单里统一写全限定名。 -->
+        <activity
+            android:name="com.nextv.launcher.LauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          桌面入口单独一个任务。电视「设置为启动器」只认带 HOME + DEFAULT 的活动；
+          第三方应用不要写 priority，否则部分系统会直接忽略这条入口。
+        -->
+        <activity
+            android:name="com.nextv.launcher.HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.nextv.launcher.home"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.NexTV.Home"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="com.nextv.launcher.HomeKeyService"
+            android:exported="true"
+            android:label="@string/nextv_app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/home_key_service" />
+        </service>
+
+        <receiver
+            android:name="com.nextv.launcher.PlayedFilm"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.nextv.launcher.PLAYED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="com.nextv.launcher.IqiyiHistoryProbe"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.nextv.launcher.PROBE_IQIYI_HISTORY" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name="com.nextv.launcher.TvHistoryCatcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.tv.history.add" />
+                <action android:name="com.tv.history.del.tolauncher" />
+                <action android:name="com.tv.history.change" />
+                <action android:name="com.tv.history.secure.add" />
+                <action android:name="com.tv.history.secure.del.tolauncher" />
+                <action android:name="com.tv.live.history.add" />
+                <action android:name="com.tv.ali.history.add" />
+                <action android:name="com.tv.ali.history.del.tolauncher" />
+                <action android:name="com.tv.ali.favorite.add" />
+                <action android:name="com.tv.ali.favorite.del.tolauncher" />
+                <action android:name="com.tv.favorite.add" />
+                <action android:name="com.tv.favorite.del.tolauncher" />
+                <action android:name="com.tv.favorite.secure.add" />
+                <action android:name="com.tv.favorite.secure.del.tolauncher" />
+                <action android:name="com.tv.playrecord.add.to.konka.videorecords" />
+                <action android:name="com.tv.playrecord.delete.to.konka.videorecords" />
+                <action android:name="coocaa.intent.action.broadcast.thirdplayrecords" />
+                <action android:name="coocaa.intent.action.broadcast.thirdplaycollects" />
+                <action android:name="com.mgtv.history.add" />
+                <action android:name="com.mgtv.history.del" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,65 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    // applicationId 仍是 com.nextv.launcher；namespace 与 launcher 库错开，避免生成同名 R 类。
+    namespace 'com.nextv.launcher.app'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'com.nextv.launcher'
+        minSdk 26
+        targetSdk 35
+        versionCode 4
+        versionName '0.4.0'
+    }
+
+    // Debug 使用 Android 默认调试签名。需要签名的 release 构建可在本机配置。
+    def keystoreFile = rootProject.file("keystore.properties")
+    if (keystoreFile.isFile()) {
+        def keystoreProps = new Properties()
+        keystoreFile.withInputStream { keystoreProps.load(it) }
+        signingConfigs {
+            release {
+                storeFile rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword keystoreProps.getProperty("storePassword")
+                keyAlias keystoreProps.getProperty("keyAlias")
+                keyPassword keystoreProps.getProperty("keyPassword")
+                enableV1Signing true
+                enableV2Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            if (keystoreFile.isFile()) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation project(':launcher')
+}

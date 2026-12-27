@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nextv_app_name">CCHub</string>
+
+    <!-- 首页左侧菜单（LauncherContent） -->
+    <string name="menu_apps">应用</string>
+    <string name="menu_history">历史</string>
+    <string name="menu_search">影视仓</string>
+    <string name="menu_subscription">订阅</string>
+    <string name="menu_follow">追更 &amp; 收藏</string>
+
+    <!-- 应用分区占位卡片 -->
+    <string name="app_settings">系统设置</string>
+    <string name="app_files">文件管理</string>
+    <string name="app_store">应用商店</string>
+    <string name="app_browser">浏览器</string>
+    <string name="app_gallery">相册</string>
+    <string name="app_weather">天气</string>
+    <string name="app_clock">时钟</string>
+    <string name="apps_empty">没有可打开的应用</string>
+    <string name="app_open_failed">这个应用打不开</string>
+
+    <!-- 历史 -->
+    <string name="history_empty">还没有播放记录</string>
+    <string name="history_episode">第 %d 集</string>
+    <string name="history_origin_cibn">CIBN酷喵</string>
+    <string name="history_origin_yst">云视听小电视</string>
+    <string name="history_origin_qiyi">银河奇异果</string>
+    <string name="history_origin_ktcp">云视听极光</string>
+    <string name="history_origin_mgtv">芒果TV</string>
+    <string name="history_origin_newtv">央视频TV</string>
+    <string name="history_origin_nextv">NexTV</string>
+    <string name="history_open_failed">打不开这部片子</string>
+    <string name="history_delete_title">删除这条历史？</string>
+    <string name="history_delete_message">将「%1$s」从本地历史中移除</string>
+    <string name="history_deleted">已删除</string>
+
+    <!-- 追更 / 收藏（站外 favorite 广播，展示同历史） -->
+    <string name="follow_empty">还没有追更或收藏</string>
+    <string name="follow_delete_title">删除这条？</string>
+    <string name="follow_delete_message">将「%1$s」从追更 &amp; 收藏中移除</string>
+    <string name="follow_deleted">已删除</string>
+    <string name="follow_open_failed">打不开这部片子</string>
+
+    <!-- 影仓分区卡片 -->
+    <string name="search_films">搜索影片</string>
+    <string name="godown_mine">我的影视仓</string>
+    <string name="godown_all">豆瓣影库</string>
+    <string name="catalog_empty">没有符合的影片</string>
+    <string name="catalog_not_configured">此版本未配置豆瓣片库</string>
+    <string name="background_not_configured">此版本未配置 Pixabay 视频背景</string>
+    <string name="search_apps">搜索应用</string>
+    <string name="search_playlists">搜索音乐</string>
+    <string name="search_files">搜索文件</string>
+
+    <!-- 订阅分区 / 豆瓣书架 -->
+    <string name="subscription_manage">订阅管理</string>
+    <string name="subscription_add">添加订阅</string>
+    <string name="subscription_reorder">编辑订阅顺序</string>
+    <string name="subscription_done">完成</string>
+    <string name="subscription_delete">删除</string>
+    <string name="subscription_back">返回</string>
+    <string name="subscription_phone">用手机打开这个地址，或扫码进入同一页。确认后才会保存</string>
+    <string name="subscription_name">名称</string>
+    <string name="subscription_url">订阅地址</string>
+    <string name="subscription_confirm">确定</string>
+    <string name="subscription_more">这一页还能再加载。要加几屏？</string>
+    <string name="subscription_more_none">只要这一屏</string>
+    <string name="subscription_more_one">加1屏</string>
+    <string name="subscription_more_two">加2屏</string>
+    <string name="subscription_more_three">加3屏</string>
+    <string name="subscription_phone_wait">等待手机提交</string>
+    <string name="subscription_recognizing">正在识别「%1$s」</string>
+    <string name="subscription_added">已添加「%1$s」</string>
+    <string name="subscription_need_both">请填写名称和地址</string>
+    <string name="subscription_page_down">输入页没有打开</string>
+    <string name="subscription_no_address">电视还没有局域网地址</string>
+    <string name="subscription_empty">这个地址里没有读到影片</string>
+    <string name="shelf_douban_tv">豆瓣热播剧</string>
+    <string name="shelf_douban_movie">豆瓣热播电影</string>
+    <string name="shelf_douban_variety">豆瓣热播综艺</string>
+
+    <!-- 追更分区（Figma 示例卡片） -->
+    <string name="follow_fanren">凡人修仙传</string>
+    <string name="follow_xianni">仙逆</string>
+    <string name="follow_conan">柯南</string>
+    <string name="follow_naruto">火影忍者</string>
+    <string name="follow_xiren">喜人奇妙夜</string>
+    <string name="follow_huaer">花儿与少年</string>
+    <string name="follow_time_bureau">时间管理局</string>
+
+    <!-- 配置地址（LauncherActivity / QuickPanel） -->
+    <string name="config_address">配置地址</string>
+    <string name="config_unset">未设置</string>
+    <string name="config_saved">已保存</string>
+    <string name="config_fetching">正在获取</string>
+    <string name="config_fetched">已获取</string>
+    <string name="kernel_ready">内核已获取</string>
+    <string name="config_fetch_failed">获取失败</string>
+    <string name="config_need_address">先在右侧菜单里填写配置地址</string>
+    <string name="dialog_ok">确定</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="card_not_ready">这一部还没准备好，再点一次</string>
+
+    <!-- 快捷面板 / 设备状态 -->
+    <string name="quick_settings">系统设置</string>
+    <string name="quick_background">背景</string>
+    <string name="background_title">背景设置</string>
+    <string name="background_image">图片</string>
+    <string name="background_video">视频</string>
+    <string name="background_hint">左右切换类型，确认使用；视频往下翻会继续加载</string>
+    <string name="background_image_caption">内置背景图</string>
+    <string name="background_current">当前背景</string>
+    <string name="background_loading">正在加载视频列表…</string>
+    <string name="background_failed_first">视频列表加载失败，按确认重试</string>
+    <string name="background_failed_more">加载失败，按向下键重试</string>
+    <string name="background_empty">没有找到视频</string>
+    <string name="background_end">没有更多了</string>
+    <string name="background_downloading">下载中 %1$d%%</string>
+    <string name="background_download_failed">视频下载失败，请检查网络后再试</string>
+    <string name="background_image_set">已换成图片背景</string>
+    <string name="background_video_set">已换成视频背景</string>
+    <string name="home_key_service_desc">遥控器 Home 键直接呼出 CCHub，不再等系统的双击判定。</string>
+    <string name="quick_castable">可投屏</string>
+    <string name="device_network">网络</string>
+    <string name="device_disconnected">未连接</string>
+    <string name="device_connected">已连接</string>
+    <string name="device_ethernet">有线网络</string>
+    <string name="device_storage">外接存储</string>
+    <string name="device_free">剩余 %s</string>
+    <string name="device_this_tv">这台电视</string>
+
+    <!-- 播放流程（PlaybackController / ProbeFlow） -->
+    <string name="play_connecting">正在连接新地址……</string>
+    <string name="play_buffering">正在缓冲</string>
+    <string name="play_preparing_picture">正在准备画面</string>
+    <string name="play_opening">正在打开片源</string>
+    <string name="play_sniff">正在识别片源</string>
+    <string name="play_steer_audio">正在切换音轨</string>
+    <string name="play_steer_video">正在切换画面</string>
+    <string name="play_wait_surface">正在连接画面</string>
+    <string name="play_picture_base">正在按普通画面解码</string>
+    <string name="play_no_picture">这条源没有画面，请换一个源</string>
+    <string name="play_no_address_in_group">这一类还没有可播放的地址</string>
+    <string name="play_no_address_in_source">这一集在这个源里没有地址</string>
+    <string name="play_source_empty">这个源没有播放地址</string>
+    <string name="probe_no_direct">%1$s里没有能连上的源</string>
+    <string name="follow_status_updating">更新至第%1$d集</string>
+    <string name="follow_status_ended">已完结</string>
+    <string name="follow_status_upcoming">未上映</string>
+
+    <!-- 网盘流程（DiskFlow） -->
+    <string name="disk_unreachable">当前网络下取不到夸克网盘的视频数据，请换个网络，或选择直连线路</string>
+    <string name="disk_auth_cancelled">已取消夸克授权</string>
+    <string name="disk_auth_failed">夸克授权失败</string>
+    <string name="disk_not_logged_in">夸克网盘没有正确登录</string>
+    <string name="disk_no_file">未识别出可转存的文件</string>
+    <string name="disk_transferring">正在转存到你的夸克网盘</string>
+    <string name="disk_playing_saved">正在播放已转存的文件</string>
+    <string name="disk_finding">正在查找可转存的文件</string>
+    <string name="disk_locate_error">查找网盘文件时出错</string>
+    <string name="disk_scan_first">这个源还没有登录夸克，先扫码</string>
+    <string name="disk_no_play_url">转存失败：这个源没有给出播放地址</string>
+    <string name="disk_transfer_failed">转存失败</string>
+    <string name="disk_transfer_failed_login">转存失败：夸克网盘没有正确登录</string>
+    <string name="disk_transfer_failed_space">转存失败：网盘空间不够</string>
+    <string name="disk_transfer_failed_code">转存失败：这个分享需要提取码</string>
+    <string name="disk_transfer_failed_with">转存失败：%s</string>
+    <string name="disk_unnamed_file">未命名文件</string>
+
+    <!-- 播放页：线路页签与选集条（PickerStyle / SourceList / EpisodeStrip） -->
+    <string name="tab_direct">直连</string>
+    <string name="tab_quark">夸克</string>
+    <string name="tab_baidu">百度</string>
+    <string name="tab_xunlei">迅雷</string>
+    <string name="line_saved_chip">已标精 ｜ %s</string>
+    <string name="line_chip">%1$s ｜ %2$s</string>
+    <string name="line_none">还没有可播放的源</string>
+    <string name="line_finding">正在找可以播放的源</string>
+    <string name="order_reverse">倒序</string>
+    <string name="order_forward">正序</string>
+    <string name="source_saved_empty">还没有标精的地址</string>
+    <string name="source_sorting_files">正在整理这一类的文件</string>
+    <string name="source_parsing">正在解析这一部的全部源</string>
+    <string name="source_no_files">这一类还没有文件</string>
+    <string name="source_none_parsed">没有解析到可播放的源</string>
+    <string name="source_group_empty">这一类还没有源</string>
+    <string name="source_cannot_star">这个地址不能标精</string>
+    <string name="source_starred">已加入已标精</string>
+    <string name="source_already_starred">这个地址已经在已标精里</string>
+    <string name="source_gone">这个地址已经不在当前列表里</string>
+
+    <!-- 加载面板（LoadPanel）。带两个空格的文案必须加引号，否则 aapt 会把连续空格合并。 -->
+    <string name="load_default">正在加载</string>
+    <string name="load_rate_idle">"连接速率  —"</string>
+    <string name="load_rate">"连接速率  %s"</string>
+
+    <!-- 书架详情页（ShelfDetail） -->
+    <string name="shelf_back">返回</string>
+    <string name="shelf_play">"播  放"</string>
+    <string name="shelf_checking">验证播放源……</string>
+    <string name="detail_year">年份：%s</string>
+    <string name="detail_area">地区：%s</string>
+    <string name="detail_director">导演：%s</string>
+    <string name="detail_actors">演员：%s</string>
+    <string name="detail_play">播放</string>
+    <string name="detail_play_episode">播放第%1$d集</string>
+    <string name="detail_follow">追更提醒</string>
+    <string name="detail_followed">已添加追更</string>
+    <string name="detail_favorite">收藏</string>
+    <string name="detail_favorited">已收藏</string>
+    <string name="detail_related">喜欢这部电影的人也喜欢……</string>
+    <string name="detail_source_pick">播放源选择</string>
+    <string name="source_vvplay">VVPLAY</string>
+    <string name="quick_source_priority">播放源优先级</string>
+    <string name="source_priority_title">播放源优先级</string>
+    <string name="source_priority_hint">确认拿起，上下键调整顺序</string>
+    <string name="source_priority_moving">上下键移动，确认键放下</string>
+    <string name="source_watch_label">可看 · %1$s</string>
+    <string name="source_network_label">网络 · %1$s</string>
+    <string name="source_watch_scanning">正在读取可看平台……</string>
+    <string name="source_watch_empty">豆瓣还没有可看平台</string>
+    <string name="source_network_scanning">正在扫描网络播放源……</string>
+    <string name="source_watch_scanning_more">%1$s · 扫源中</string>
+    <string name="detail_need_watch_source">请先在播放源选择里选一个平台</string>
+    <string name="detail_watch_scanning">正在读取可看平台，请稍候</string>
+    <string name="detail_network_scanning">正在扫描网络播放源，请稍候</string>
+    <string name="detail_no_network_source">还没有可交给 VVPlay 的播放源</string>
+    <string name="detail_no_player_no_watch">没有可看平台，请先安装 VVPlay</string>
+    <string name="watch_open_failed">打不开「%1$s」，请确认已安装对应应用</string>
+    <string name="handoff_failed">VVPlay 没有打开</string>
+    <string name="handoff_line_missing">没找到 CCHub 里选的这条源，请重新选择</string>
+    <string name="detail_episodes">选集</string>
+
+    <!-- 搜索页（SearchBoard）。页签文案要和 DockSearch 打在卡片上的归属一致。 -->
+    <string name="search_tab_douban">豆瓣</string>
+    <string name="search_tab_web">网络源</string>
+    <string name="search_hint">在字母区按「返回键」可删除</string>
+    <string name="search_clear">清空</string>
+    <string name="search_delete">删除</string>
+    <string name="search_suggest">你可能在找</string>
+    <string name="search_hot">最近热搜</string>
+    <string name="search_running">搜索中</string>
+    <string name="search_done">搜索完成</string>
+
+    <!-- 背景层无障碍描述 -->
+    <string name="backdrop_desc">背景</string>
+</resources>
