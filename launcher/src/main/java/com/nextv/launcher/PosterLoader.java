@@ -7,9 +7,13 @@ import android.view.View;
 import android.widget.ImageView;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 
 /** Downloads a poster URL onto a card. A late result is dropped if the card has moved on. */
@@ -17,16 +21,20 @@ final class PosterLoader {
     private static final int MAX_EDGE = 360;
     /**
      * LIFO 队列：最近请求的（也就是用户正看着的）卡片先加载，滚过去的排后面。
-     * 固定 3 线程避免一个慢图床把所有线程占满后正常海报也得排队。
+     * 背景封面单张接近 1 MB，线程太少时第一屏会拖很久。
      */
     private static final ExecutorService EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(
-            3, 3, 30L, java.util.concurrent.TimeUnit.SECONDS,
+            5, 5, 30L, java.util.concurrent.TimeUnit.SECONDS,
             new java.util.concurrent.LinkedBlockingDeque<Runnable>() {
                 @Override
                 public boolean offer(Runnable runnable) {
                     return offerFirst(runnable);
                 }
             });
+    /** 背景封面按提交顺序加载，第一行先出来，再往下铺。 */
+    private static final ExecutorService ORDERED = new java.util.concurrent.ThreadPoolExecutor(
+            5, 5, 30L, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<Runnable>());
     // 同时限制条数和解码后的字节数。单张超大图片也不能挤占整个进程的内存。
     private static final LruCache<String, Bitmap> CACHE = bitmapCache(48, 12);
     private static final LruCache<String, Bitmap> BACKDROP_CACHE = bitmapCache(4, 8);
@@ -44,8 +52,13 @@ final class PosterLoader {
     /** 最近失败过的 URL → 失败时刻。FAIL_TTL 内不再重试，坏链接不会在每次滚动时反复请求。 */
     private static final LruCache<String, Long> FAILED = new LruCache<String, Long>(128);
     private static final long FAIL_TTL = 5L * 60L * 1000L;
+    private static volatile File diskCache;
 
     private PosterLoader() {
+    }
+
+    static void useDiskCache(File directory) {
+        diskCache = directory;
     }
 
     interface Ready {
@@ -104,10 +117,20 @@ final class PosterLoader {
      */
     static void loadFace(View host, String picture, int maxEdge, int maxBytes,
                          int width, int height, float radius, Ready ready) {
+        loadFace(EXECUTOR, host, picture, maxEdge, maxBytes, width, height, radius, ready);
+    }
+
+    static void loadFaceInOrder(View host, String picture, int maxEdge, int maxBytes,
+                                int width, int height, float radius, Ready ready) {
+        loadFace(ORDERED, host, picture, maxEdge, maxBytes, width, height, radius, ready);
+    }
+
+    private static void loadFace(ExecutorService executor, View host, String picture, int maxEdge,
+                                 int maxBytes, int width, int height, float radius, Ready ready) {
         if (host == null || picture == null || picture.isEmpty() || ready == null) {
             return;
         }
-        EXECUTOR.execute(() -> {
+        executor.execute(() -> {
             if (!ready.active()) {
                 return;
             }
@@ -313,6 +336,14 @@ final class PosterLoader {
             if (url.startsWith("/")) {
                 return decodeFile(url, maxEdge);
             }
+            File cached = diskFile(url);
+            if (cached != null && cached.isFile() && cached.length() > 0) {
+                Bitmap fromDisk = decodeFile(cached.getAbsolutePath(), maxEdge);
+                if (fromDisk != null) {
+                    return fromDisk;
+                }
+                cached.delete();
+            }
             if (referer == null && url.contains("doubanio.com")) {
                 referer = "https://movie.douban.com/";
             }
@@ -335,12 +366,20 @@ final class PosterLoader {
             byte[] chunk = new byte[8192];
             int total = 0;
             int read;
-            while ((read = input.read(chunk)) != -1 && total < maxBytes) {
+            boolean complete = true;
+            while ((read = input.read(chunk)) != -1) {
+                if (total + read > maxBytes) {
+                    complete = false;
+                    break;
+                }
                 buffer.write(chunk, 0, read);
                 total += read;
             }
             input.close();
             byte[] bytes = buffer.toByteArray();
+            if (complete) {
+                writeDisk(cached, bytes);
+            }
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
@@ -395,6 +434,57 @@ final class PosterLoader {
             }
             if (temporary.exists() && !destination.exists()) {
                 temporary.delete();
+            }
+        }
+    }
+
+    private static File diskFile(String url) {
+        File directory = diskCache;
+        if (directory == null || url == null || url.length() == 0) {
+            return null;
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            byte[] hash = digest.digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder name = new StringBuilder(hash.length * 2);
+            for (int i = 0; i < hash.length; i++) {
+                name.append(String.format("%02x", hash[i] & 0xFF));
+            }
+            return new File(directory, name.toString());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static void writeDisk(File destination, byte[] bytes) {
+        if (destination == null || bytes == null || bytes.length == 0) {
+            return;
+        }
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            return;
+        }
+        File temporary = new File(destination.getAbsolutePath() + ".part");
+        FileOutputStream output = null;
+        try {
+            output = new FileOutputStream(temporary);
+            output.write(bytes);
+            output.close();
+            output = null;
+            if (destination.exists() && !destination.delete()) {
+                return;
+            }
+            if (!temporary.renameTo(destination)) {
+                temporary.delete();
+            }
+        } catch (Exception exception) {
+            Notice.warn(Notice.ART, "poster disk " + exception.getClass().getSimpleName());
+        } finally {
+            if (output != null) {
+                try {
+                    output.close();
+                } catch (Exception ignored) {
+                }
             }
         }
     }

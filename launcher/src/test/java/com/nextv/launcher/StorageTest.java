@@ -174,9 +174,9 @@ public class StorageTest {
         assertEquals(null, DeviceStatus.cleanSsid("<unknown ssid>"));
         assertEquals(null, DeviceStatus.cleanSsid("\"\""));
         assertEquals("已连接", DeviceStatus.connectedStatus("已连接", null));
-        assertEquals("已连接" + DeviceStatus.CONNECTED_GAP + "192.168.3.12",
-                DeviceStatus.connectedStatus("已连接", "192.168.3.12"));
-        assertEquals("192.168.3.12", DeviceStatus.dottedIpv4(0x0C03A8C0));
+        assertEquals("已连接" + DeviceStatus.CONNECTED_GAP + "192.0.2.12",
+                DeviceStatus.connectedStatus("已连接", "192.0.2.12"));
+        assertEquals("192.0.2.12", DeviceStatus.dottedIpv4(0x0C0200C0));
         assertEquals(null, DeviceStatus.dottedIpv4(0));
         assertEquals("Sasaye Cai Home", DeviceStatus.ssidInDump(
                 "Transports: WIFI SignalStrength: -30 SSID: \"Sasaye Cai Home\"}"));

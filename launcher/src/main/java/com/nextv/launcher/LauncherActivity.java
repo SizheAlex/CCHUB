@@ -19,8 +19,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.EditText;
-
 public final class LauncherActivity extends Activity {
     /** {@link HomeActivity} 转来的 Home 键：回首页。 */
     static final String EXTRA_HOME_KEY = "nextv.home_key";
@@ -64,6 +62,8 @@ public final class LauncherActivity extends Activity {
     /** 历史轨道：确认键按下后等抬起再打开，长按则弹删除。 */
     private boolean historyConfirmArmed;
     private boolean historyConfirmLongPressed;
+    /** 打开订阅管理的那次确认键抬起前，不能再交给列表，否则会立刻打开第一条订阅。 */
+    private boolean subscriptionConfirmGuard;
     private boolean packageWatchRegistered;
     /** 按 Home 叠在别的应用上：透明窗口下面就是那个应用，根层返回键把它让回前台。 */
     private boolean overApp;
@@ -156,7 +156,7 @@ public final class LauncherActivity extends Activity {
     private boolean atRoot() {
         return !controller.isOpen() && !openedCategory
                 && !screen.isQuickOpen() && !screen.isBackgroundBoardOpen()
-                && !screen.isSourceBoardOpen()
+                && !screen.isSettingsBoardOpen() && !screen.isSourceBoardOpen()
                 && !screen.isSubscriptionOpen() && !screen.isSearchOpen()
                 && !screen.isCatalogOpen() && !screen.shelfOpen();
     }
@@ -225,6 +225,16 @@ public final class LauncherActivity extends Activity {
             @Override
             public void onOpen(String name, String url) {
                 openFeed(name, url);
+            }
+        });
+        screen.setSourceSaved(new SubscriptionBoard.SourceSaved() {
+            @Override
+            public void onSourceSaved(String url) {
+                kernelReady = false;
+                if (url == null || url.length() == 0) {
+                    return;
+                }
+                fetchConfig(url);
             }
         });
         screen.setBackgroundListener(new BackgroundBoard.Listener() {
@@ -311,6 +321,18 @@ public final class LauncherActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         render(false, 0, false);
         applyBackdrop();
+        HomeBackdrop.ensureDefault(this, new HomeBackdrop.Ready() {
+            @Override
+            public void onReady() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        applyBackdrop();
+                        screen.setBackgroundRow();
+                    }
+                });
+            }
+        });
         if (overApp) {
             hidden = true;
             fadeIn();
@@ -322,7 +344,6 @@ public final class LauncherActivity extends Activity {
                 refreshFollow.run();
             }
         });
-        showConfigRow();
         ensureKernel();
         registerPackageWatch();
     }
@@ -389,6 +410,7 @@ public final class LauncherActivity extends Activity {
             screen.hideSubscriptions();
         }
         screen.hideBackgroundBoard();
+        screen.hideSettingsBoard();
         screen.hideSourceBoard();
         if (screen.isCatalogOpen()) {
             screen.hideCatalog();
@@ -512,11 +534,20 @@ public final class LauncherActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == WifiBook.PERMISSION_SCAN && screen != null) {
+            screen.refreshSettingsBoard();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         boolean wasHidden = hidden;
         hidden = false;
         screen.quick.refreshHome();
+        screen.refreshSettingsBoard();
         applyBackdrop();
         screen.setVideoActive(true);
         // 收 Home 时系统只是短暂 pause 一下，全屏壁纸状态要保留。
@@ -741,6 +772,12 @@ public final class LauncherActivity extends Activity {
             }
         }
         if (screen.isSubscriptionOpen()) {
+            if (subscriptionConfirmGuard && isConfirm(keyCode)) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    subscriptionConfirmGuard = false;
+                }
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN && !screen.onSubscriptionKey(keyCode)) {
                 screen.hideSubscriptions();
             }
@@ -750,6 +787,13 @@ public final class LauncherActivity extends Activity {
             if (event.getAction() == KeyEvent.ACTION_DOWN
                     && !screen.onBackgroundKey(keyCode, event.getRepeatCount())) {
                 screen.hideBackgroundBoard();
+            }
+            return true;
+        }
+        if (screen.isSettingsBoardOpen()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                    && !screen.onSettingsKey(keyCode, event.getRepeatCount())) {
+                screen.hideSettingsBoard();
             }
             return true;
         }
@@ -896,16 +940,6 @@ public final class LauncherActivity extends Activity {
 
     private boolean handleQuickKey(KeyEvent event) {
         int keyCode = event.getKeyCode();
-        if (screen.quick.isHomeSelected() && (isConfirm(keyCode)
-                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                boolean enable = isConfirm(keyCode) ? !HomeMode.enabled(this)
-                        : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-                HomeMode.setEnabled(this, enable);
-                screen.quick.refreshHome();
-            }
-            return true;
-        }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             int direction = keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -916,18 +950,14 @@ public final class LauncherActivity extends Activity {
             return true;
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && isConfirm(keyCode)) {
-            if (screen.isConfigSelected()) {
-                editConfigAddress();
-                return true;
-            }
             if (screen.isBackgroundSelected()) {
                 screen.closeQuickPanel();
                 screen.showBackgroundBoard();
                 return true;
             }
-            if (screen.isSourceSelected()) {
+            if (screen.isSettingsSelected()) {
                 screen.closeQuickPanel();
-                screen.showSourceBoard();
+                screen.showSettingsBoard();
                 return true;
             }
         }
@@ -935,11 +965,6 @@ public final class LauncherActivity extends Activity {
             screen.closeQuickPanel();
         }
         return true;
-    }
-
-    private void showConfigRow() {
-        String url = SourceConfig.url(this);
-        screen.setConfigRow(url, Text.of(this, url.length() == 0 ? R.string.config_unset : R.string.config_saved));
     }
 
     private boolean kernelReady;
@@ -959,7 +984,6 @@ public final class LauncherActivity extends Activity {
 
     private void fetchConfig(final String url) {
         kernelFetching = true;
-        screen.setConfigRow(url, Text.of(this, R.string.config_fetching));
         Tasks.io("kernel-config", new Runnable() {
             @Override
             public void run() {
@@ -973,13 +997,11 @@ public final class LauncherActivity extends Activity {
                         }
                         if (loaded.ok) {
                             kernelReady = true;
-                            screen.setConfigRow(url, Text.of(LauncherActivity.this, R.string.config_fetched));
                             Notice.info(Notice.KERNEL, "kernel ready sites " + loaded.sites);
                             Notice.brief(LauncherActivity.this, Text.of(LauncherActivity.this, R.string.kernel_ready));
                             return;
                         }
                         kernelReady = false;
-                        screen.setConfigRow(url, loaded.error);
                         Notice.brief(LauncherActivity.this, loaded.error);
                     }
                 });
@@ -997,6 +1019,7 @@ public final class LauncherActivity extends Activity {
             return;
         }
         if (LauncherContent.manageSubscriptionTitle().equals(title)) {
+            subscriptionConfirmGuard = true;
             screen.showSubscriptions();
             return;
         }
@@ -1107,30 +1130,6 @@ public final class LauncherActivity extends Activity {
         shelfDetailQuiet = false;
         cardIndex = Math.max(0, Math.min(back, LauncherContent.sections()[LauncherContent.SUBSCRIPTION].cards.length - 1));
         screen.hideShelf();
-    }
-
-    private void editConfigAddress() {
-        final EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setText(SourceConfig.url(this));
-        input.setHint("https://");
-        input.setSelection(input.getText().length());
-        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(R.string.config_address)
-                .setView(input)
-                .setPositiveButton(R.string.dialog_ok, (d, which) -> {
-                    String url = input.getText().toString().trim();
-                    SourceConfig.save(this, url);
-                    if (url.length() == 0) {
-                        showConfigRow();
-                        return;
-                    }
-                    fetchConfig(url);
-                })
-                .setNegativeButton(R.string.dialog_cancel, null)
-                .create();
-        dialog.setOnShowListener(d -> input.requestFocus());
-        dialog.show();
     }
 
     private boolean handleKey(int keyCode, boolean repeat) {

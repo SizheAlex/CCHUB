@@ -45,6 +45,11 @@ final class HomeMode {
         return (HomeKeyService.connected() && handlesKey(context)) || isSystemHome(context);
     }
 
+    /** 主页键服务已连上，或 CCHub 已经是系统桌面，开关才能真正生效。 */
+    static boolean authorized(Context context) {
+        return HomeKeyService.connected() || isSystemHome(context);
+    }
+
     static boolean isAlternative(ActivityInfo info, String ownPackage) {
         // Android 首次配置时的临时 FallbackHome 不能作为长期可用的桌面。
         return info != null && info.exported && info.enabled && info.packageName != null
@@ -108,12 +113,28 @@ final class HomeMode {
             return;
         }
         // 部分电视没有默认桌面设置页，只能由用户在系统设置中授权主页键服务。
-        Notice.alert(activity, Text.of(activity, R.string.home_choose_manually));
-        setKeyHandling(activity, true);
-        launch(activity, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        if (launch(activity, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
+            Notice.alert(activity, Text.of(activity, R.string.home_choose_manually));
+            setKeyHandling(activity, true);
+            return;
+        }
+        // 小米电视没有系统无障碍页，打开电视设置并说明开关还不能生效。
+        if (launch(activity, new Intent("com.xiaomi.mitv.settings.SETTINGS"))) {
+            Notice.alert(activity, Text.of(activity, R.string.home_service_mitv));
+            setKeyHandling(activity, true);
+            return;
+        }
+        Notice.alert(activity, Text.of(activity, R.string.home_service_unavailable));
+    }
+
+    static boolean canLaunch(PackageManager pm, Intent intent) {
+        return pm != null && intent != null && intent.resolveActivity(pm) != null;
     }
 
     private static boolean launch(Activity activity, Intent intent) {
+        if (!canLaunch(activity.getPackageManager(), intent)) {
+            return false;
+        }
         try {
             activity.startActivity(intent);
             return true;

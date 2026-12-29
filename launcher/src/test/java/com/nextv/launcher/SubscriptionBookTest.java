@@ -15,7 +15,7 @@ public class SubscriptionBookTest {
         assertEquals("", SubscriptionBook.address("  "));
         assertEquals("https://movie.douban.com/people/296684283/wish",
                 SubscriptionBook.address("https://movie.douban.com/people/296684283/wish"));
-        assertEquals("http://192.168.10.37/a", SubscriptionBook.address(" http://192.168.10.37/a "));
+        assertEquals("http://192.0.2.37/a", SubscriptionBook.address(" http://192.0.2.37/a "));
         assertEquals("https://movie.douban.com/people/296684283/wish",
                 SubscriptionBook.address("movie.douban.com/people/296684283/wish"));
     }
@@ -66,5 +66,7 @@ public class SubscriptionBookTest {
         String page = PhoneForm.page(true, "A<B");
         assertTrue(page.contains("A&lt;B"));
         assertTrue(PhoneForm.page(false, null).contains("订阅地址"));
+        assertTrue(PhoneForm.sourcePage(false).contains("播放源地址"));
+        assertTrue(PhoneForm.sourcePage(true).contains("已保存到电视"));
     }
 }

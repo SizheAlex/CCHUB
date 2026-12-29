@@ -40,6 +40,10 @@ public class HomeModeTest {
                 "com.android.settings.FallbackHome"), PACKAGE));
     }
 
+    @Test public void missingSettingsPageMustNotCountAsOpened() {
+        assertFalse(HomeMode.canLaunch(null, null));
+    }
+
     @Test public void originalHomeMustBePresentAndEnabled() {
         ActivityInfo home = home("com.mitv.tvhome", "com.mitv.tvhome.MainActivityUserMode");
         assertTrue(HomeMode.isAlternative(home, PACKAGE));

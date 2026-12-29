@@ -156,6 +156,10 @@ final class PixabayVideos {
 
     /** 先写到 .part，完整下完才改名，半截文件不会被当成背景。阻塞调用。 */
     static boolean download(Video video, File destination, Progress progress) {
+        return download(video.url, video.size, destination, progress);
+    }
+
+    static boolean download(String url, long size, File destination, Progress progress) {
         File parent = destination.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             return false;
@@ -165,16 +169,16 @@ final class PixabayVideos {
         FileOutputStream output = null;
         boolean ok = false;
         try {
-            connection = open(video.url);
+            connection = open(url);
             connection.setReadTimeout(30000);
             int code = connection.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
-                Notice.info(Notice.ART, "pixabay video " + code);
+                Notice.info(Notice.ART, "backdrop video " + code);
                 return false;
             }
             long total = connection.getContentLength();
             if (total <= 0) {
-                total = video.size;
+                total = size;
             }
             InputStream input = connection.getInputStream();
             output = new FileOutputStream(temporary);
