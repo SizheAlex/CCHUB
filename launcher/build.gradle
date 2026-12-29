@@ -19,9 +19,8 @@ android {
 
     defaultConfig {
         minSdk 26
-        ['DOUBAN_API_KEY', 'PIXABAY_KEY', 'KTCP_HISTORY_KEY'].each { name ->
-            buildConfigField 'String', name, groovy.json.JsonOutput.toJson(integrations.getProperty(name, '').trim())
-        }
+        buildConfigField 'String', 'KTCP_HISTORY_KEY', groovy.json.JsonOutput.toJson(
+                integrations.getProperty('KTCP_HISTORY_KEY', '').trim())
     }
 
     compileOptions {

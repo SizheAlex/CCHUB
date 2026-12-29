@@ -6,7 +6,7 @@ import android.net.Uri;
 
 /**
  * 打开站外影视 App 的详情/分集页。
- * 与历史、追更卡回跳同一套 Intent 约定（极光 / 奇异果 / 酷喵 / 芒果 / 小电视 / 央视 / 咪咕）。
+ * 与历史卡回跳同一套 Intent 约定（极光 / 奇异果 / 酷喵 / 芒果 / 小电视 / 央视 / 咪咕）。
  */
 final class ExternalFilmOpen {
     private ExternalFilmOpen() {
@@ -59,7 +59,7 @@ final class ExternalFilmOpen {
         return true;
     }
 
-    /** 历史 / 追更卡片回跳。 */
+    /** 历史卡片回跳。 */
     static boolean openCard(Context context, LauncherContent.Card card) {
         if (card == null) {
             return false;

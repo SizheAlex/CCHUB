@@ -21,8 +21,4 @@ final class BackdropClip {
         this.duration = duration;
     }
 
-    static BackdropClip pixabay(PixabayVideos.Video video) {
-        return new BackdropClip("pixabay:" + video.id, video.title, video.cover, video.url,
-                "pixabay-" + video.id + ".mp4", video.size, video.duration);
-    }
 }

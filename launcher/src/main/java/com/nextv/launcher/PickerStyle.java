@@ -48,7 +48,7 @@ final class PickerStyle {
 
     /**
      * 详情页所有可聚焦块共用的三种状态，按钮、选集、筛选、地址完全一致：
-     * 常态灰底白字；选中（当前集、当前分组、当前地址、主按钮、已追更）白底深字；
+     * 常态灰底白字；选中（当前集、当前分组、当前地址、主按钮）白底深字；
      * 焦点在原底色外加一圈白环，环与底之间留一道缝，所以落在白底上也看得见。
      */
     private static final java.util.WeakHashMap<TextView, Integer> PAINTED =

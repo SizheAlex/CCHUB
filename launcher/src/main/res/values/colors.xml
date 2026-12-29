@@ -4,6 +4,5 @@
     <color name="text_primary">#FFFFFFFF</color>
     <color name="text_english">#FFFFFFFF</color>
     <color name="text_source">#FF000000</color>
-    <color name="quick_status">#FFA5F97B</color>
     <color name="quick_row">#CC444444</color>
 </resources>

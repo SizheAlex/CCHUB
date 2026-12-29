@@ -11,7 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 把豆瓣「去哪儿看」转成与历史/追更相同的电视端打开方式，再 {@link ExternalFilmOpen} 跳转。
+ * 把豆瓣「去哪儿看」转成与历史相同的电视端打开方式，再 {@link ExternalFilmOpen} 跳转。
  * <p>
  * 豆瓣 URI 一般只有<strong>主剧 ID + 第 1 集种子 ID</strong>；分集真实 ID 由
  * {@link VendorEpisodeIds} 按平台列表校准后再写入 Intent。

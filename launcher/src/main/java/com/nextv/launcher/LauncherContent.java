@@ -4,15 +4,14 @@ import android.content.Context;
 import android.graphics.drawable.Drawable;
 
 /**
- * Launcher sections. Follow copies a Figma frame.
+ * Launcher sections.
  * Application is replaced at runtime with the apps installed on the device.
  */
 final class LauncherContent {
     static final int HISTORY = 0;
     /** 影视仓：搜索、订阅管理和订阅列表合在这一栏。旧代码里的订阅栏也是这个序号。 */
     static final int SUBSCRIPTION = 1;
-    static final int FOLLOW = 2;
-    static final int APPLICATIONS = 3;
+    static final int APPLICATIONS = 2;
     private static final String PREF = "nextv_launcher";
     private static final String SECTION = "section";
     /** 去掉收藏栏之前的栏目序号。收藏当时排在第 2 位。 */
@@ -20,9 +19,11 @@ final class LauncherContent {
     private static final int ORDER_DROP_FAVORITE = 2;
     /** 影仓和订阅合并成影视仓之后的栏目序号。 */
     private static final int ORDER_MERGE_GODOWN = 3;
+    /** 去掉追更 & 收藏栏之后的栏目序号。 */
+    private static final int ORDER_DROP_FOLLOW = 4;
     /** 订阅分区里豆瓣书架的三个分类名；{@link #init(Context)} 之后才有值。 */
     private static String[] shelf;
-    /** 四个分区；{@link #init(Context)} 之后才有值。 */
+    /** 三个分区；{@link #init(Context)} 之后才有值。 */
     private static Section[] sections;
     private static String manageSubscription;
 
@@ -74,6 +75,15 @@ final class LauncherContent {
                 index -= 1;
             }
             prefs.edit().putInt(SECTION, index).putInt(SECTION_ORDER, ORDER_MERGE_GODOWN).commit();
+        }
+        if (prefs.getInt(SECTION_ORDER, 1) < ORDER_DROP_FOLLOW) {
+            // 去掉前：0 历史、1 影视仓、2 追更 & 收藏、3 应用。
+            if (index == 2) {
+                index = HISTORY;
+            } else if (index > 2) {
+                index -= 1;
+            }
+            prefs.edit().putInt(SECTION, index).putInt(SECTION_ORDER, ORDER_DROP_FOLLOW).commit();
         }
         if (index < 0 || index >= sections().length) {
             return HISTORY;
@@ -287,8 +297,6 @@ final class LauncherContent {
 
     private static final Glyph SEARCH_ICON = new Glyph(R.drawable.ic_search, 24, 0, 0, 24, 24);
     private static final Glyph HISTORY_ICON = new Glyph(R.drawable.ic_history, 24, 0, 0, 24, 24);
-    private static final Glyph SUBSCRIPTION_ICON = new Glyph(R.drawable.ic_subscription, 24, 0, 0, 24, 24);
-    private static final Glyph FOLLOW_ICON = new Glyph(R.drawable.ic_follow, 24, 0, 0, 24, 24);
     private static final Glyph APPS = new Glyph(R.drawable.ic_apps, 24, 0, 0, 24, 24);
 
     private static Section[] buildSections(Context c) {
@@ -296,8 +304,6 @@ final class LauncherContent {
                 new Section(Text.of(c, R.string.menu_history), "History", HISTORY_ICON, titles(
                         Text.of(c, R.string.history_empty))),
                 new Section(Text.of(c, R.string.menu_search), "TV Box", SEARCH_ICON, subscriptionHome(c)),
-                new Section(Text.of(c, R.string.menu_follow), "Saved", FOLLOW_ICON, titles(
-                        Text.of(c, R.string.follow_empty))),
                 new Section(Text.of(c, R.string.menu_apps), "Application", APPS, titles(
                         Text.of(c, R.string.app_settings), Text.of(c, R.string.app_files),
                         Text.of(c, R.string.app_store), Text.of(c, R.string.app_browser),
@@ -307,7 +313,7 @@ final class LauncherContent {
     }
 
     /**
-     * 影视仓首页：搜索影片、订阅管理、豆瓣影库，然后是订阅列表里的每一条。
+     * 影视仓首页：搜索影片、订阅管理，然后是订阅列表里的每一条。
      */
     static Card[] subscriptionHome(Context context) {
         java.util.ArrayList<Card> cards = new java.util.ArrayList<Card>();
@@ -316,8 +322,6 @@ final class LauncherContent {
                     HubCover.drawable(context, HubCover.SEARCH), true, 0));
             cards.add(new Card(manageSubscriptionTitle(), null, false,
                     HubCover.drawable(context, HubCover.MANAGE), true, 0));
-            cards.add(new Card(Text.of(context, R.string.godown_all), null, false,
-                    HubCover.drawable(context, HubCover.CATALOG), true, 0));
         } else {
             cards.add(new Card(manageSubscriptionTitle(), null, false));
         }

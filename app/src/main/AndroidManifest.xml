@@ -16,7 +16,6 @@
 
     <queries>
         <package android:name="com.nextv.player" />
-        <package android:name="com.huanwang.activityapi" />
         <package android:name="com.ktcp.video" />
         <package android:name="com.cibn.tv" />
         <package android:name="com.xiaodianshi.tv.yst" />
@@ -98,22 +97,6 @@
         </service>
 
         <receiver
-            android:name="com.nextv.launcher.PlayedFilm"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.nextv.launcher.PLAYED" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name="com.nextv.launcher.IqiyiHistoryProbe"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.nextv.launcher.PROBE_IQIYI_HISTORY" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
             android:name="com.nextv.launcher.TvHistoryCatcher"
             android:exported="true">
             <intent-filter>
@@ -125,16 +108,9 @@
                 <action android:name="com.tv.live.history.add" />
                 <action android:name="com.tv.ali.history.add" />
                 <action android:name="com.tv.ali.history.del.tolauncher" />
-                <action android:name="com.tv.ali.favorite.add" />
-                <action android:name="com.tv.ali.favorite.del.tolauncher" />
-                <action android:name="com.tv.favorite.add" />
-                <action android:name="com.tv.favorite.del.tolauncher" />
-                <action android:name="com.tv.favorite.secure.add" />
-                <action android:name="com.tv.favorite.secure.del.tolauncher" />
                 <action android:name="com.tv.playrecord.add.to.konka.videorecords" />
                 <action android:name="com.tv.playrecord.delete.to.konka.videorecords" />
                 <action android:name="coocaa.intent.action.broadcast.thirdplayrecords" />
-                <action android:name="coocaa.intent.action.broadcast.thirdplaycollects" />
                 <action android:name="com.mgtv.history.add" />
                 <action android:name="com.mgtv.history.del" />
             </intent-filter>

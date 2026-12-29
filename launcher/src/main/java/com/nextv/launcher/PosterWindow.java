@@ -7,7 +7,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 影库和搜索共用的海报窗口。主线程维护图片归属，工作线程只读取消标记。 */
+/** 搜索海报窗口。主线程维护图片归属，工作线程只读取消标记。 */
 final class PosterWindow {
     private final View host;
     private final int columns;

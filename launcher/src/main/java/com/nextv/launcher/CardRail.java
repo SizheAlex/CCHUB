@@ -540,7 +540,7 @@ final class CardRail {
         final TextView source;
         final TextView scoreView;
         final GradientDrawable scoreFace;
-        /** 历史/追更卡片左下角：来源图标 + 观看进度。进度取不到时仍可只画图标。 */
+        /** 历史卡片左下角：来源图标 + 观看进度。进度取不到时仍可只画图标。 */
         final LinearLayout progressChip;
         final ImageView originIcon;
         final TextView progressView;
@@ -722,7 +722,7 @@ final class CardRail {
             return true;
         }
 
-        /** 历史/追更站外来源图标。取不到应用图标就不画。 */
+        /** 历史站外来源图标。取不到应用图标就不画。 */
         private boolean bindOriginIcon(LauncherContent.Card card) {
             String pkg = historyOriginPackage(card);
             Drawable icon = pkg == null ? null : installedAppIcon(pkg);

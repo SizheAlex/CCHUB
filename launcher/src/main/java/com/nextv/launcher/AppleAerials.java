@@ -102,8 +102,8 @@ final class AppleAerials {
         return videos;
     }
 
-    static boolean download(BackdropClip clip, File destination, PixabayVideos.Progress progress) {
-        return PixabayVideos.download(clip.url, clip.size, destination, progress);
+    static boolean download(BackdropClip clip, File destination, BackdropDownload.Progress progress) {
+        return BackdropDownload.download(clip.url, clip.size, destination, progress);
     }
 
     private static BackdropClip clip(JSONObject asset, Map<String, String> names) {

@@ -97,19 +97,15 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     private static final int PLAY_FROM_LAUNCHER = 0;
     private static final int PLAY_FROM_SHELF = 1;
     private static final int PLAY_FROM_SEARCH = 2;
-    private static final int PLAY_FROM_CATALOG = 3;
     private int playFrom = PLAY_FROM_LAUNCHER;
     private boolean menuBeforePlay;
     private PlayPicker playPicker;
     private View playDim;
     private PlayPicker.GroupWatch playGroupWatch;
-    private Runnable playFollowWatch;
     private PlayPicker.RelatedPick playRelatedPick;
     private FrameLayout probeHost;
     private SearchBoard searchBoard;
     private SearchBoard.Pick searchPick;
-    private CatalogBoard catalogBoard;
-    private CatalogBoard.Pick catalogPick;
     private SubscriptionBoard subscriptions;
     private SubscriptionBoard.Opened feedOpened;
     private SubscriptionBoard.SourceSaved sourceSaved;
@@ -450,13 +446,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         }
     }
 
-    void setCatalogPick(CatalogBoard.Pick pick) {
-        catalogPick = pick;
-        if (catalogBoard != null) {
-            catalogBoard.setPick(pick);
-        }
-    }
-
     void showSearch() {
         ensureChrome();
         if (searchBoard == null) {
@@ -494,56 +483,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
 
     boolean onSearchKey(int keyCode, int repeat) {
         return searchBoard != null && searchBoard.onKey(keyCode, repeat);
-    }
-
-    void showCatalog() {
-        ensureChrome();
-        if (catalogBoard == null) {
-            catalogBoard = new CatalogBoard(getContext());
-            addView(catalogBoard, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        }
-        if (catalogPick != null) {
-            catalogBoard.setPick(catalogPick);
-        }
-        if (!catalogBoard.isOpen()) {
-            catalogBoard.open();
-        }
-        raiseCatalog();
-        syncCoveredBackdrop();
-    }
-
-    void hideCatalog() {
-        if (catalogBoard != null) {
-            catalogBoard.close();
-        }
-        rail.setHostVisibility(VISIBLE);
-        if (chromeReady) {
-            menu.setMenuVisible(true);
-            syncColumnScrim();
-            status.setStatusVisible(true);
-        }
-        backdrop.clearBackdrop();
-        syncCoveredBackdrop();
-    }
-
-    boolean isCatalogOpen() {
-        return catalogBoard != null && catalogBoard.isOpen();
-    }
-
-    boolean onCatalogKey(int keyCode, int repeat) {
-        return catalogBoard != null && catalogBoard.onKey(keyCode, repeat);
-    }
-
-    void raiseCatalog() {
-        if (catalogBoard == null || !catalogBoard.isOpen()) {
-            return;
-        }
-        catalogBoard.bringToFront();
-        menu.setMenuVisible(false);
-        leftScrim.setAlpha(0f);
-        status.setStatusVisible(false);
-        rail.setHostVisibility(GONE);
-        syncCoveredBackdrop();
     }
 
     void raiseSearch() {
@@ -892,7 +831,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
 
     private boolean coversHome() {
         boolean playCovering = playPageOpen() && (playDim == null || playDim.getVisibility() != VISIBLE);
-        return playCovering || isCatalogOpen() || isSearchOpen();
+        return playCovering || isSearchOpen();
     }
 
     /** 文件取帧失败但视频层可读时，再从正在播放的画面补一张封面。 */
@@ -1010,10 +949,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         ensureChrome();
         // 详情页里再打开一部推荐片时，返回路径仍按第一次进来的入口算。
         if (!playVisible()) {
-            if (isCatalogOpen()) {
-                playFrom = PLAY_FROM_CATALOG;
-                catalogBoard.noteCoveredByPlayback();
-            } else if (isSearchOpen()) {
+            if (isSearchOpen()) {
                 playFrom = PLAY_FROM_SEARCH;
                 searchBoard.noteCoveredByPlayback();
             } else if (shelfOpen()) {
@@ -1021,8 +957,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             } else {
                 playFrom = PLAY_FROM_LAUNCHER;
             }
-        } else if (isCatalogOpen()) {
-            catalogBoard.noteCoveredByPlayback();
         } else if (isSearchOpen()) {
             searchBoard.noteCoveredByPlayback();
         }
@@ -1031,7 +965,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             addView(playPicker, new LayoutParams(DesignScaleLayout.DESIGN_WIDTH, DesignScaleLayout.DESIGN_HEIGHT));
         }
         playPicker.setGroupWatch(playGroupWatch);
-        playPicker.setFollowWatch(playFollowWatch);
         playPicker.setRelatedPick(playRelatedPick);
         playPicker.reset(title);
         playPicker.setVisibility(VISIBLE);
@@ -1114,9 +1047,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         syncCoveredBackdrop();
         int from = playFrom;
         playFrom = PLAY_FROM_LAUNCHER;
-        if (from == PLAY_FROM_CATALOG && restoreCatalog()) {
-            return true;
-        }
         if (from == PLAY_FROM_SEARCH && restoreSearch()) {
             return true;
         }
@@ -1132,16 +1062,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         backdrop.clearBackdrop();
         status.setStatusVisible(true);
         return false;
-    }
-
-    private boolean restoreCatalog() {
-        if (catalogBoard == null || !catalogBoard.resumeAfterPlayback()) {
-            return false;
-        }
-        rail.setHostVisibility(GONE);
-        shelf.coverChrome();
-        raiseCatalog();
-        return true;
     }
 
     private boolean restoreSearch() {
@@ -1162,13 +1082,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         playGroupWatch = watch;
         if (playPicker != null) {
             playPicker.setGroupWatch(watch);
-        }
-    }
-
-    void setPlayFollowWatch(Runnable watch) {
-        playFollowWatch = watch;
-        if (playPicker != null) {
-            playPicker.setFollowWatch(watch);
         }
     }
 
@@ -1302,11 +1215,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             return;
         }
         playPicker.runAfterWatchScan(next);
-    }
-
-    @Override
-    public boolean takeStar() {
-        return playPicker != null && playPicker.takeStar();
     }
 
     @Override

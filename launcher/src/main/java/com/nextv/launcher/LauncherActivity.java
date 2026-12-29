@@ -80,7 +80,6 @@ public final class LauncherActivity extends Activity {
     /** 正在淡出回到下面的应用，期间不再接按键。 */
     private boolean leaving;
     private String historyStamp;
-    private String followStamp;
     private final Runnable loadAppsLater = new Runnable() {
         @Override
         public void run() {
@@ -158,7 +157,7 @@ public final class LauncherActivity extends Activity {
                 && !screen.isQuickOpen() && !screen.isBackgroundBoardOpen()
                 && !screen.isSettingsBoardOpen() && !screen.isSourceBoardOpen()
                 && !screen.isSubscriptionOpen() && !screen.isSearchOpen()
-                && !screen.isCatalogOpen() && !screen.shelfOpen();
+                && !screen.shelfOpen();
     }
 
     private void restartIdle() {
@@ -245,14 +244,7 @@ public final class LauncherActivity extends Activity {
             }
         });
         controller = new PlaybackController(this, screen, handler, refreshHistory);
-        screen.setPlayFollowWatch(refreshFollow);
         screen.setSearchPick(new SearchBoard.Pick() {
-            @Override
-            public void onPick(LauncherContent.Card card) {
-                openSearchFilm(card);
-            }
-        });
-        screen.setCatalogPick(new CatalogBoard.Pick() {
             @Override
             public void onPick(LauncherContent.Card card) {
                 openSearchFilm(card);
@@ -273,15 +265,11 @@ public final class LauncherActivity extends Activity {
                 if (section == LauncherContent.SUBSCRIPTION && next != LauncherContent.SUBSCRIPTION) {
                     restoreRecommend();
                     screen.hideSearch();
-                    screen.hideCatalog();
                 }
                 section = next;
                 cardIndex = 0;
                 openedCategory = false;
                 LauncherContent.rememberSection(LauncherActivity.this, section);
-                if (next == LauncherContent.FOLLOW) {
-                    refreshFollow.run();
-                }
             }
         });
         SourceCatalog.setDiskLoggedIn(new Runnable() {
@@ -338,12 +326,6 @@ public final class LauncherActivity extends Activity {
             fadeIn();
         }
         refreshHistory.run();
-        refreshFollow.run();
-        PlayFollow.refreshStatus(this, null, () -> {
-            if (!isDestroyed()) {
-                refreshFollow.run();
-            }
-        });
         ensureKernel();
         registerPackageWatch();
     }
@@ -412,9 +394,6 @@ public final class LauncherActivity extends Activity {
         screen.hideBackgroundBoard();
         screen.hideSettingsBoard();
         screen.hideSourceBoard();
-        if (screen.isCatalogOpen()) {
-            screen.hideCatalog();
-        }
         if (screen.isSearchOpen()) {
             screen.hideSearch();
         }
@@ -511,7 +490,6 @@ public final class LauncherActivity extends Activity {
         dockOverPlay = false;
         controller.cancelProbe();
         controller.close();
-        refreshFollow.run();
         applyBackdrop();
     }
 
@@ -561,7 +539,6 @@ public final class LauncherActivity extends Activity {
         loadApps();
         ensureKernel();
         refreshHistory.run();
-        refreshFollow.run();
         controller.onResume();
     }
 
@@ -697,7 +674,7 @@ public final class LauncherActivity extends Activity {
         return true;
     }
 
-    /** 允许离开 Dock 去播正片的包名 / Action（与历史、追更、豆瓣「去哪儿看」一致）。 */
+    /** 允许离开 Dock 去播正片的包名 / Action（与历史、豆瓣「去哪儿看」一致）。 */
     private static boolean allowFilmLeave(String pkg, String action) {
         if (PlayerApp.PACKAGE.equals(pkg)) {
             return true;
@@ -832,19 +809,13 @@ public final class LauncherActivity extends Activity {
                 && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             dropFloatingPlay();
         }
-        if (screen.isCatalogOpen()) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && !screen.onCatalogKey(keyCode, event.getRepeatCount())) {
-                screen.hideCatalog();
-            }
-            return true;
-        }
         if (screen.isSearchOpen()) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && !screen.onSearchKey(keyCode, event.getRepeatCount())) {
                 leaveSearch();
             }
             return true;
         }
-        if ((section == LauncherContent.HISTORY || section == LauncherContent.FOLLOW)
+        if (section == LauncherContent.HISTORY
                 && isConfirm(keyCode)
                 && !playing && !screen.isQuickOpen()) {
             return handleHistoryConfirm(event);
@@ -902,9 +873,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void confirmDeleteHistory() {
-        final boolean follow = section == LauncherContent.FOLLOW;
-        int sectionIndex = follow ? LauncherContent.FOLLOW : LauncherContent.HISTORY;
-        LauncherContent.Card[] row = LauncherContent.sections()[sectionIndex].cards;
+        LauncherContent.Card[] row = LauncherContent.sections()[LauncherContent.HISTORY].cards;
         if (cardIndex < 0 || cardIndex >= row.length) {
             return;
         }
@@ -915,23 +884,14 @@ public final class LauncherActivity extends Activity {
         String title = card.title == null || card.title.length() == 0
                 ? card.id : card.title;
         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(follow ? R.string.follow_delete_title : R.string.history_delete_title)
-                .setMessage(Text.of(this,
-                        follow ? R.string.follow_delete_message : R.string.history_delete_message, title))
+                .setTitle(R.string.history_delete_title)
+                .setMessage(Text.of(this, R.string.history_delete_message, title))
                 .setPositiveButton(R.string.dialog_ok, (d, which) -> {
-                    if (follow) {
-                        TvHistorySync.notifyFollowDeleted(this, card);
-                        PlayFollow.remove(this, card.id, () -> {
-                            Notice.brief(this, Text.of(this, R.string.follow_deleted));
-                            refreshFollow.run();
-                        });
-                    } else {
-                        TvHistorySync.notifyHistoryDeleted(this, card);
-                        PlayHistory.remove(this, card.id, () -> {
-                            Notice.brief(this, Text.of(this, R.string.history_deleted));
-                            refreshHistory.run();
-                        });
-                    }
+                    TvHistorySync.notifyHistoryDeleted(this, card);
+                    PlayHistory.remove(this, card.id, () -> {
+                        Notice.brief(this, Text.of(this, R.string.history_deleted));
+                        refreshHistory.run();
+                    });
                 })
                 .setNegativeButton(R.string.dialog_cancel, null)
                 .create();
@@ -1021,10 +981,6 @@ public final class LauncherActivity extends Activity {
         if (LauncherContent.manageSubscriptionTitle().equals(title)) {
             subscriptionConfirmGuard = true;
             screen.showSubscriptions();
-            return;
-        }
-        if (Text.of(this, R.string.godown_all).equals(title)) {
-            screen.showCatalog();
             return;
         }
         LauncherContent.Card card = LauncherContent.sections()[section].cards[cardIndex];
@@ -1204,7 +1160,6 @@ public final class LauncherActivity extends Activity {
                 return true;
             }
             if (controller.close()) {
-                refreshFollow.run();
                 return true;
             }
             LauncherContent.Card[] row = LauncherContent.sections()[LauncherContent.SUBSCRIPTION].cards;
@@ -1249,18 +1204,16 @@ public final class LauncherActivity extends Activity {
         }
         final LauncherContent.Card card = row[cardIndex];
         if (card.id == null || card.id.length() == 0 || card.title == null || card.title.length() == 0) {
-            if (section != LauncherContent.HISTORY && section != LauncherContent.FOLLOW) {
+            if (section != LauncherContent.HISTORY) {
                 Notice.brief(this, Text.of(this, R.string.card_not_ready));
             }
             return;
         }
-        if ((section == LauncherContent.HISTORY || section == LauncherContent.FOLLOW) && ownFilm(card)) {
-            boolean history = section == LauncherContent.HISTORY;
-            controller.begin(card, history, history);
+        if (section == LauncherContent.HISTORY && ownFilm(card)) {
+            controller.begin(card, true, true);
             return;
         }
-        if ((section == LauncherContent.HISTORY || section == LauncherContent.FOLLOW)
-                && openExternalHistory(card)) {
+        if (section == LauncherContent.HISTORY && openExternalHistory(card)) {
             return;
         }
         boolean history = section == LauncherContent.HISTORY;
@@ -1301,8 +1254,7 @@ public final class LauncherActivity extends Activity {
         if (ExternalFilmOpen.openCard(this, card)) {
             return true;
         }
-        Notice.brief(this, Text.of(this, section == LauncherContent.FOLLOW
-                ? R.string.follow_open_failed : R.string.history_open_failed));
+        Notice.brief(this, Text.of(this, R.string.history_open_failed));
         return true;
     }
 
@@ -1531,25 +1483,6 @@ public final class LauncherActivity extends Activity {
             historyStamp = stamp;
             cardIndex = Math.min(cardIndex, Math.max(0, cards.length - 1));
             screen.replaceSection(LauncherContent.HISTORY, cardIndex);
-        }
-    };
-
-    private final Runnable refreshFollow = new Runnable() {
-        @Override
-        public void run() {
-            LauncherContent.Card[] cards = PlayFollow.load(LauncherActivity.this);
-            LauncherContent.sections()[LauncherContent.FOLLOW].cards = cards;
-            if (section != LauncherContent.FOLLOW || (controller.isOpen() && !dockOverPlay)) {
-                followStamp = null;
-                return;
-            }
-            String stamp = stamp(cards);
-            if (stamp.equals(followStamp)) {
-                return;
-            }
-            followStamp = stamp;
-            cardIndex = Math.min(cardIndex, Math.max(0, cards.length - 1));
-            screen.replaceSection(LauncherContent.FOLLOW, cardIndex);
         }
     };
 

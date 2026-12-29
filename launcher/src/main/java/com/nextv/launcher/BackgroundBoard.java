@@ -18,16 +18,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 菜单里「背景」打开的面板。上面选 Pixabay 或 Apple TV；
- * 下面是封面网格，选中哪个就把它下载到本地再设为背景。
+ * 菜单里「背景」打开的面板。下面是 Apple TV 封面网格，
+ * 选中哪个就把它下载到本地再设为背景。
  */
 final class BackgroundBoard {
     private static final int LEFT = 120;
-    private static final int TAB_Y = 150;
-    private static final int TAB_W = 220;
-    private static final int TAB_H = 72;
-    private static final int TAB_GAP = 24;
-    private static final int GRID_Y = 250;
+    private static final int GRID_Y = 140;
     private static final int GRID_PAD = 16;
     private static final int COLS = 4;
     private static final int GAP_X = 40;
@@ -36,11 +32,7 @@ final class BackgroundBoard {
     private static final int PITCH = TILE_H + 100;
     /** 窗口里只留可见行和上下各一行，竖滑时复用，翻几百个也不挂整表控件。 */
     private static final int KEEP_ROWS = 5;
-    private static final int IDLE = 0xFFE4EBF3;
     private static final int BADGE = 0xFF2E7D32;
-
-    private static final int TAB_PIXABAY = 0;
-    private static final int TAB_APPLE = 1;
 
     interface Listener {
         void onBackdropChanged();
@@ -48,8 +40,6 @@ final class BackgroundBoard {
 
     private final LauncherScreen screen;
     private final Fonts fonts;
-    private final List<BackdropClip> pixabay = new ArrayList<BackdropClip>();
-    private final List<BackdropClip> apple = new ArrayList<BackdropClip>();
     private final List<BackdropClip> videos = new ArrayList<BackdropClip>();
     private final List<Row> rows = new ArrayList<Row>();
     private final List<Tile> incoming = new ArrayList<Tile>();
@@ -58,16 +48,13 @@ final class BackgroundBoard {
     private Listener listener;
 
     private FrameLayout layer;
-    private TextView[] tabs;
     private FrameLayout gridHost;
     private FrameLayout gridContent;
     private View ring;
     private TextView status;
 
     private boolean open;
-    private boolean onTabs = true;
     private boolean chaining;
-    private int tab;
     private int focus;
     private int boundFirst;
     private int statusTop = Integer.MIN_VALUE;
@@ -75,8 +62,6 @@ final class BackgroundBoard {
     private float scrollTarget;
     private FrameMotion scrollMotion;
     private long scrollStamp;
-    private int nextPage = 1;
-    private boolean more = true;
     private boolean loading;
     private boolean failed;
     private boolean appleLoaded;
@@ -101,13 +86,11 @@ final class BackgroundBoard {
     void open() {
         ensure();
         open = true;
-        onTabs = true;
-        tab = currentTab();
         layer.setVisibility(View.VISIBLE);
         layer.setAlpha(0f);
         layer.animate().alpha(1f).setDuration(MenuColumn.MENU_MS).setInterpolator(LauncherScreen.MOTION).start();
         layer.bringToFront();
-        showTab();
+        showApple();
     }
 
     void close() {
@@ -128,18 +111,9 @@ final class BackgroundBoard {
         if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_MENU) {
             return false;
         }
-        if (onTabs) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && tab > 0) {
-                tab--;
-                showTab();
-            } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && tab < tabs.length - 1) {
-                tab++;
-                showTab();
-            } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !videos.isEmpty()) {
-                onTabs = false;
-                paintFocus();
-            } else if (isConfirm(keyCode) && repeat == 0) {
-                confirmTab();
+        if (videos.isEmpty()) {
+            if (isConfirm(keyCode) && repeat == 0) {
+                loadApple();
             }
             return true;
         }
@@ -152,10 +126,7 @@ final class BackgroundBoard {
                 moveFocus(focus + 1, repeat > 0);
             }
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (focus < COLS) {
-                onTabs = true;
-                paintFocus();
-            } else {
+            if (focus >= COLS) {
                 moveFocus(focus - COLS, repeat > 0);
             }
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -165,41 +136,12 @@ final class BackgroundBoard {
             } else if (row(focus) < row(videos.size() - 1)) {
                 moveFocus(videos.size() - 1, repeat > 0);
             } else if (failed) {
-                loadMore();
+                loadApple();
             }
         } else if (isConfirm(keyCode) && repeat == 0) {
             pick(videos.get(focus));
         }
         return true;
-    }
-
-    private int currentTab() {
-        return HomeBackdrop.videoKey(screen.getContext()).startsWith("pixabay:") ? TAB_PIXABAY : TAB_APPLE;
-    }
-
-    private void confirmTab() {
-        if (videos.isEmpty()) {
-            loadMore();
-            return;
-        }
-        String current = HomeBackdrop.videoKey(screen.getContext());
-        if (belongsToTab(current)) {
-            HomeBackdrop.useVideo(screen.getContext());
-            changed(R.string.background_video_set);
-            return;
-        }
-        onTabs = false;
-        paintFocus();
-    }
-
-    private boolean belongsToTab(String key) {
-        if (key == null || key.length() == 0) {
-            return false;
-        }
-        if (tab == TAB_APPLE) {
-            return key.startsWith("apple:");
-        }
-        return tab == TAB_PIXABAY && key.startsWith("pixabay:");
     }
 
     private void changed(int message) {
@@ -210,52 +152,19 @@ final class BackgroundBoard {
         }
     }
 
-    private void showTab() {
-        showPlatform();
+    private void showApple() {
+        if (videos.isEmpty()) {
+            rebuildTiles();
+            loadApple();
+        } else {
+            setStatus(0);
+        }
         refreshBadges();
         paintFocus();
     }
 
-    private void showPlatform() {
-        loadToken++;
-        loading = false;
-        videos.clear();
-        if (tab == TAB_APPLE) {
-            videos.addAll(apple);
-            more = false;
-            failed = false;
-            if (apple.isEmpty()) {
-                rebuildTiles();
-                loadApple();
-            } else {
-                rebuildTiles();
-                setStatus(0);
-            }
-            return;
-        }
-        videos.addAll(pixabay);
-        more = true;
-        if (pixabay.isEmpty()) {
-            nextPage = 1;
-            more = true;
-            rebuildTiles();
-            loadPixabay();
-        } else {
-            rebuildTiles();
-            setStatus(more ? 0 : R.string.background_end);
-        }
-    }
-
     private void paintFocus() {
-        for (int i = 0; i < tabs.length; i++) {
-            boolean focused = onTabs && i == tab;
-            boolean shown = i == tab;
-            GradientDrawable face = (GradientDrawable) tabs[i].getBackground();
-            face.setColor(focused ? Color.WHITE : shown ? IDLE : 0x33FFFFFF);
-            tabs[i].setTextColor(shown ? Color.BLACK : Color.WHITE);
-            tabs[i].setAlpha(focused || !onTabs && shown ? 1f : 0.6f);
-        }
-        boolean grid = !onTabs && focus < videos.size();
+        boolean grid = focus < videos.size();
         ring.setVisibility(grid ? View.VISIBLE : View.GONE);
         for (int i = 0; i < rows.size(); i++) {
             rows.get(i).paintFocus(grid);
@@ -267,7 +176,7 @@ final class BackgroundBoard {
     }
 
     private void placeRing() {
-        if (onTabs || focus >= videos.size()) {
+        if (focus >= videos.size()) {
             return;
         }
         int col = focus % COLS;
@@ -284,9 +193,6 @@ final class BackgroundBoard {
         scrollTarget = Math.max(0, row(focus) - 1) * PITCH;
         paintFocus();
         settleMotion(repeat);
-        if (tab == TAB_PIXABAY && more && !loading && row(focus) >= row(videos.size() - 1) - 1) {
-            loadPixabay();
-        }
     }
 
     private static int row(int index) {
@@ -297,84 +203,8 @@ final class BackgroundBoard {
         return videos.isEmpty() ? 0 : row(videos.size() - 1) + 1;
     }
 
-    private void loadMore() {
-        if (tab == TAB_APPLE) {
-            loadApple();
-        } else {
-            loadPixabay();
-        }
-    }
-
-    private void loadPixabay() {
-        if (loading || !more || tab != TAB_PIXABAY) {
-            return;
-        }
-        if (ApiConfig.PIXABAY_KEY.isEmpty()) {
-            more = false;
-            setStatus(R.string.background_not_configured);
-            return;
-        }
-        loading = true;
-        failed = false;
-        setStatus(R.string.background_loading);
-        final int page = nextPage;
-        final int token = ++loadToken;
-        Tasks.io("pixabay-page", new Runnable() {
-            @Override
-            public void run() {
-                final PixabayVideos.Page result = PixabayVideos.fetch(page);
-                screen.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        loadedPixabay(token, page, result);
-                    }
-                });
-            }
-        });
-    }
-
-    private void loadedPixabay(int token, int page, PixabayVideos.Page result) {
-        if (token != loadToken) {
-            return;
-        }
-        loading = false;
-        if (result.error != null) {
-            failed = true;
-            if (tab == TAB_PIXABAY) {
-                setStatus(videos.isEmpty() ? R.string.background_failed_first : R.string.background_failed_more);
-            }
-            return;
-        }
-        nextPage = page + 1;
-        more = result.more;
-        for (int i = 0; i < result.videos.size(); i++) {
-            pixabay.add(BackdropClip.pixabay(result.videos.get(i)));
-        }
-        if (tab != TAB_PIXABAY) {
-            return;
-        }
-        int keep = focus;
-        boolean stay = !onTabs && !videos.isEmpty();
-        videos.clear();
-        videos.addAll(pixabay);
-        if (stay) {
-            focus = Math.max(0, Math.min(videos.size() - 1, keep));
-            scrollTarget = Math.max(0, row(focus) - 1) * PITCH;
-            layoutTiles();
-        } else {
-            rebuildTiles();
-        }
-        if (videos.isEmpty()) {
-            setStatus(R.string.background_empty);
-        } else {
-            setStatus(more ? 0 : R.string.background_end);
-        }
-        refreshBadges();
-        paintFocus();
-    }
-
     private void loadApple() {
-        if (loading || appleLoaded && !apple.isEmpty()) {
+        if (loading || appleLoaded && !videos.isEmpty()) {
             return;
         }
         loading = true;
@@ -399,7 +229,7 @@ final class BackgroundBoard {
                 screen.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (token == loadToken && tab == TAB_APPLE && videos.isEmpty()) {
+                        if (token == loadToken && videos.isEmpty()) {
                             setStatus(R.string.background_loading);
                         }
                     }
@@ -422,20 +252,12 @@ final class BackgroundBoard {
         loading = false;
         if (result.error != null) {
             failed = true;
-            if (tab == TAB_APPLE) {
-                setStatus(R.string.background_failed_first);
-            }
-            return;
-        }
-        apple.clear();
-        apple.addAll(result.videos);
-        appleLoaded = true;
-        more = false;
-        if (tab != TAB_APPLE) {
+            setStatus(R.string.background_failed_first);
             return;
         }
         videos.clear();
-        videos.addAll(apple);
+        videos.addAll(result.videos);
+        appleLoaded = true;
         rebuildTiles();
         setStatus(videos.isEmpty() ? R.string.background_empty : 0);
         refreshBadges();
@@ -496,9 +318,7 @@ final class BackgroundBoard {
         boundFirst = first;
         applyShift();
         placeStatus();
-        if (!onTabs) {
-            placeRing();
-        }
+        placeRing();
         requestVisibleCovers();
     }
 
@@ -520,7 +340,7 @@ final class BackgroundBoard {
 
     /** 后进先出：先排远处的行，最后排焦点行，眼前的封面先出来。 */
     private void requestVisibleCovers() {
-        int center = onTabs ? 0 : row(focus);
+        int center = row(focus);
         for (int dist = KEEP_ROWS; dist >= 0; dist--) {
             requestRow(center - dist);
             if (dist != 0) {
@@ -670,7 +490,7 @@ final class BackgroundBoard {
 
             @Override
             public void run() {
-                boolean ok = PixabayVideos.download(video.url, video.size, target, new PixabayVideos.Progress() {
+                boolean ok = BackdropDownload.download(video.url, video.size, target, new BackdropDownload.Progress() {
                     @Override
                     public boolean onProgress(long done, long total) {
                         if (token != downloadToken) {
@@ -739,19 +559,6 @@ final class BackgroundBoard {
         TextView title = screen.label(Text.of(screen.getContext(), R.string.background_title), 40, fonts.medium, Color.WHITE);
         title.setLayoutParams(LauncherScreen.params(LEFT, 64, 800, 52));
         layer.addView(title);
-        int[] names = {R.string.background_pixabay, R.string.background_apple};
-        tabs = new TextView[names.length];
-        for (int i = 0; i < names.length; i++) {
-            TextView pill = screen.label(Text.of(screen.getContext(), names[i]), 28, fonts.medium, Color.BLACK);
-            GradientDrawable face = new GradientDrawable();
-            face.setCornerRadius(TAB_H / 2f);
-            face.setColor(IDLE);
-            pill.setBackground(face);
-            pill.setGravity(Gravity.CENTER);
-            pill.setLayoutParams(LauncherScreen.params(LEFT + i * (TAB_W + TAB_GAP), TAB_Y, TAB_W, TAB_H));
-            layer.addView(pill);
-            tabs[i] = pill;
-        }
         gridHost = new FrameLayout(screen.getContext());
         gridHost.setClipChildren(true);
         gridHost.setLayoutParams(LauncherScreen.params(0, GRID_Y, 1920, 1080 - GRID_Y));
@@ -938,7 +745,7 @@ final class BackgroundBoard {
             String current = HomeBackdrop.videoMode(screen.getContext())
                     ? HomeBackdrop.videoKey(screen.getContext()) : "";
             paintState(current);
-            setFocused(!onTabs && index == focus);
+            setFocused(index == focus);
         }
 
         void requestCover() {
@@ -1006,7 +813,7 @@ final class BackgroundBoard {
         }
 
         void setFocused(boolean focused) {
-            cover.setAlpha(focused || onTabs ? 1f : 0.7f);
+            cover.setAlpha(focused ? 1f : 0.7f);
             title.setAlpha(focused ? 1f : 0.7f);
         }
 

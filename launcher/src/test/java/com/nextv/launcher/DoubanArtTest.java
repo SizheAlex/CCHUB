@@ -204,11 +204,11 @@ public class DoubanArtTest {
 
     @Test
     public void kindOf_splitsMovieSeriesAndVariety() throws Exception {
-        assertEquals(FilmCatalog.MOVIE, DoubanArt.kindOf(new JSONObject(
+        assertEquals(DoubanArt.MOVIE, DoubanArt.kindOf(new JSONObject(
                 "{\"subtype\":\"movie\",\"episodes_count\":0}")));
-        assertEquals(FilmCatalog.SERIES, DoubanArt.kindOf(new JSONObject(
+        assertEquals(DoubanArt.SERIES, DoubanArt.kindOf(new JSONObject(
                 "{\"subtype\":\"tv\",\"is_tv\":true,\"genres\":[\"剧情\"]}")));
-        assertEquals(FilmCatalog.VARIETY, DoubanArt.kindOf(new JSONObject(
+        assertEquals(DoubanArt.VARIETY, DoubanArt.kindOf(new JSONObject(
                 "{\"subtype\":\"tv\",\"genres\":[\"脱口秀\",\"喜剧\"]}")));
         assertEquals(-1, DoubanArt.kindOf(null));
     }

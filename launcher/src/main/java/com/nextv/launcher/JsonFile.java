@@ -10,7 +10,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 
 /**
- * 一个 JSON 文件的读写。PlayHistory / Starred / QuarkShelf 共用，保证三件事：
+ * 一个 JSON 文件的读写。PlayHistory / SubscriptionBook 等共用，保证三件事：
  * <ul>
  *   <li>写入是原子的：先写 .part，fsync，再 rename 覆盖，中途崩溃不会留下半个文件；</li>
  *   <li>读取损坏时不会静默返回空：坏文件改名为 .corrupt 并打日志，调用方拿到 null 可以决定是否保留旧数据；</li>

@@ -6,8 +6,6 @@
     <string name="menu_apps">应用</string>
     <string name="menu_history">历史</string>
     <string name="menu_search">影视仓</string>
-    <string name="menu_subscription">订阅</string>
-    <string name="menu_follow">追更 &amp; 收藏</string>
 
     <!-- 应用分区占位卡片 -->
     <string name="app_settings">系统设置</string>
@@ -35,30 +33,14 @@
     <string name="history_delete_message">将「%1$s」从本地历史中移除</string>
     <string name="history_deleted">已删除</string>
 
-    <!-- 追更 / 收藏（站外 favorite 广播，展示同历史） -->
-    <string name="follow_empty">还没有追更或收藏</string>
-    <string name="follow_delete_title">删除这条？</string>
-    <string name="follow_delete_message">将「%1$s」从追更 &amp; 收藏中移除</string>
-    <string name="follow_deleted">已删除</string>
-    <string name="follow_open_failed">打不开这部片子</string>
-
     <!-- 影仓分区卡片 -->
     <string name="search_films">搜索影片</string>
-    <string name="godown_mine">我的影视仓</string>
-    <string name="catalog_not_configured">此版本未配置豆瓣片库</string>
-    <string name="background_not_configured">此版本未配置 Pixabay 视频背景</string>
-    <string name="godown_all">豆瓣影库</string>
-    <string name="catalog_empty">没有符合的影片</string>
-    <string name="search_apps">搜索应用</string>
-    <string name="search_playlists">搜索音乐</string>
-    <string name="search_files">搜索文件</string>
 
     <!-- 订阅分区 / 豆瓣书架 -->
     <string name="subscription_manage">订阅管理</string>
     <string name="subscription_add">添加订阅</string>
     <string name="subscription_reorder">编辑订阅顺序</string>
     <string name="subscription_reorder_action">调整顺序</string>
-    <string name="subscription_done">完成</string>
     <string name="subscription_delete">删除</string>
     <string name="subscription_open">打开</string>
     <string name="subscription_back">返回</string>
@@ -67,7 +49,6 @@
     <string name="subscription_phone">用手机打开这个地址，或扫码进入同一页。确认后才会保存</string>
     <string name="subscription_name">名称</string>
     <string name="subscription_url">订阅地址</string>
-    <string name="subscription_confirm">确定</string>
     <string name="subscription_list_hint">上下选择，确认打开，右键管理</string>
     <string name="subscription_add_hint">确认进入添加页</string>
     <string name="subscription_add_host">扫码或电视填写</string>
@@ -106,24 +87,9 @@
     <string name="shelf_douban_movie">豆瓣热播电影</string>
     <string name="shelf_douban_variety">豆瓣热播综艺</string>
 
-    <!-- 追更分区（Figma 示例卡片） -->
-    <string name="follow_fanren">凡人修仙传</string>
-    <string name="follow_xianni">仙逆</string>
-    <string name="follow_conan">柯南</string>
-    <string name="follow_naruto">火影忍者</string>
-    <string name="follow_xiren">喜人奇妙夜</string>
-    <string name="follow_huaer">花儿与少年</string>
-    <string name="follow_time_bureau">时间管理局</string>
-
     <!-- 配置地址（LauncherActivity / QuickPanel） -->
-    <string name="config_address">配置地址</string>
     <string name="config_unset">未设置</string>
-    <string name="config_saved">已保存</string>
-    <string name="config_fetching">正在获取</string>
-    <string name="config_fetched">已获取</string>
     <string name="kernel_ready">内核已获取</string>
-    <string name="config_fetch_failed">获取失败</string>
-    <string name="config_need_address">先在订阅管理里填写播放源</string>
     <string name="dialog_ok">确定</string>
     <string name="dialog_cancel">取消</string>
     <string name="card_not_ready">这一部还没准备好，再点一次</string>
@@ -156,8 +122,6 @@
     <string name="settings_dns">DNS服务器</string>
     <string name="settings_personal">个人</string>
     <string name="settings_wifi_hint">选择并连接无线网络</string>
-    <string name="settings_wifi_reconnect_hint">重新连上当前无线网络</string>
-    <string name="settings_wifi_forget_hint">忘记后需要重新输入密码</string>
     <string name="settings_home_hint">开启后主页键打开 CCHub</string>
     <string name="settings_home_need_service">打开后主页键进入 CCHub，需先授权主页键服务</string>
     <string name="settings_play_hint">调整详情页播放源的先后顺序</string>
@@ -189,20 +153,14 @@
     <string name="settings_wifi_5g">5G</string>
     <string name="quick_background">背景</string>
     <string name="background_title">背景设置</string>
-    <string name="background_image">图片</string>
-    <string name="background_video">视频</string>
-    <string name="background_pixabay">Pixabay</string>
+    <string name="background_legacy">旧背景</string>
     <string name="background_apple">Apple TV</string>
-    <string name="background_image_caption">内置背景图</string>
     <string name="background_current">当前背景</string>
     <string name="background_loading">正在加载视频列表…</string>
     <string name="background_failed_first">视频列表加载失败，按确认重试</string>
-    <string name="background_failed_more">加载失败，按向下键重试</string>
     <string name="background_empty">没有找到视频</string>
-    <string name="background_end">没有更多了</string>
     <string name="background_downloading">下载中 %1$d%%</string>
     <string name="background_download_failed">视频下载失败，请检查网络后再试</string>
-    <string name="background_image_set">已换成图片背景</string>
     <string name="background_video_set">已换成视频背景</string>
     <string name="home_key_service_desc">允许遥控器主页键打开 CCHub。可在 CCHub 的系统设置里关闭。</string>
     <string name="quick_home">CCHub 桌面</string>
@@ -236,9 +194,6 @@
     <string name="play_no_address_in_source">这一集在这个源里没有地址</string>
     <string name="play_source_empty">这个源没有播放地址</string>
     <string name="probe_no_direct">%1$s里没有能连上的源</string>
-    <string name="follow_status_updating">更新至第%1$d集</string>
-    <string name="follow_status_ended">已完结</string>
-    <string name="follow_status_upcoming">未上映</string>
 
     <!-- 网盘流程（DiskFlow） -->
     <string name="disk_unreachable">当前网络下取不到夸克网盘的视频数据，请换个网络，或选择直连线路</string>
@@ -257,29 +212,19 @@
     <string name="disk_transfer_failed_space">转存失败：网盘空间不够</string>
     <string name="disk_transfer_failed_code">转存失败：这个分享需要提取码</string>
     <string name="disk_transfer_failed_with">转存失败：%s</string>
-    <string name="disk_unnamed_file">未命名文件</string>
 
     <!-- 播放页：线路页签与选集条（PickerStyle / SourceList / EpisodeStrip） -->
     <string name="tab_direct">直连</string>
     <string name="tab_quark">夸克</string>
     <string name="tab_baidu">百度</string>
     <string name="tab_xunlei">迅雷</string>
-    <string name="line_saved_chip">已标精 ｜ %s</string>
-    <string name="line_chip">%1$s ｜ %2$s</string>
-    <string name="line_none">还没有可播放的源</string>
-    <string name="line_finding">正在找可以播放的源</string>
     <string name="order_reverse">倒序</string>
     <string name="order_forward">正序</string>
-    <string name="source_saved_empty">还没有标精的地址</string>
     <string name="source_sorting_files">正在整理这一类的文件</string>
     <string name="source_parsing">正在解析这一部的全部源</string>
     <string name="source_no_files">这一类还没有文件</string>
     <string name="source_none_parsed">没有解析到可播放的源</string>
     <string name="source_group_empty">这一类还没有源</string>
-    <string name="source_cannot_star">这个地址不能标精</string>
-    <string name="source_starred">已加入已标精</string>
-    <string name="source_already_starred">这个地址已经在已标精里</string>
-    <string name="source_gone">这个地址已经不在当前列表里</string>
 
     <!-- 加载面板（LoadPanel）。带两个空格的文案必须加引号，否则 aapt 会把连续空格合并。 -->
     <string name="load_default">正在加载</string>
@@ -296,10 +241,6 @@
     <string name="detail_actors">演员：%s</string>
     <string name="detail_play">播放</string>
     <string name="detail_play_episode">播放第%1$d集</string>
-    <string name="detail_follow">追更提醒</string>
-    <string name="detail_followed">已添加追更</string>
-    <string name="detail_favorite">收藏</string>
-    <string name="detail_favorited">已收藏</string>
     <string name="detail_related">喜欢这部电影的人也喜欢……</string>
     <string name="detail_source_pick">播放源选择</string>
     <string name="source_vvplay">VVPLAY</string>
@@ -312,7 +253,6 @@
     <string name="source_watch_scanning">正在读取可看平台……</string>
     <string name="source_watch_empty">豆瓣还没有可看平台</string>
     <string name="source_network_scanning">正在扫描网络播放源……</string>
-    <string name="source_watch_scanning_more">%1$s · 扫源中</string>
     <string name="detail_need_watch_source">请先在播放源选择里选一个平台</string>
     <string name="detail_watch_scanning">正在读取可看平台，请稍候</string>
     <string name="detail_network_scanning">正在扫描网络播放源，请稍候</string>
@@ -333,7 +273,4 @@
     <string name="search_hot">最近热搜</string>
     <string name="search_running">搜索中</string>
     <string name="search_done">搜索完成</string>
-
-    <!-- 背景层无障碍描述 -->
-    <string name="backdrop_desc">背景</string>
 </resources>
