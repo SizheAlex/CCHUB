@@ -41,6 +41,10 @@ final class PhoneForm {
         void confirm(String name, String url, String kind, String signature, String next, boolean landscape, int screens);
     }
 
+    interface SourceSink {
+        void save(String url);
+    }
+
     private static final class Pending {
         final String token;
         final String name;
@@ -69,9 +73,15 @@ final class PhoneForm {
     private ServerSocket socket;
     private volatile boolean running;
     private volatile Pending pending;
+    private volatile SourceSink sourceSink;
 
     PhoneForm(Session session) {
         this.session = session;
+    }
+
+    void setSourceSink(SourceSink sink) {
+        sourceSink = sink;
+        pending = null;
     }
 
     boolean start() {
@@ -155,6 +165,19 @@ final class PhoneForm {
         return shell(body);
     }
 
+    static String sourcePage(boolean saved) {
+        String body;
+        if (saved) {
+            body = "<p class=\"note\">已保存到电视</p><p><a href=\"/\">再改一次</a></p>";
+        } else {
+            body = "<form method=\"post\" action=\"/\">"
+                    + "<label>播放源地址</label>"
+                    + "<input name=\"url\" required placeholder=\"https://\" autofocus>"
+                    + "<button type=\"submit\">保存到电视</button></form>";
+        }
+        return shell("播放源", body);
+    }
+
     private static String form() {
         return "<form method=\"post\" action=\"/\">"
                 + "<label>订阅名称</label><input name=\"name\" required autofocus>"
@@ -199,9 +222,13 @@ final class PhoneForm {
     }
 
     private static String shell(String body) {
+        return shell("添加订阅", body);
+    }
+
+    private static String shell(String title, String body) {
         return "<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                + "<title>添加订阅</title><style>"
+                + "<title>" + escape(title) + "</title><style>"
                 + "body{margin:0;background:#3d7eb4;font-family:sans-serif;color:#fff}"
                 + "main{max-width:440px;margin:28px auto;padding:0 20px 40px}"
                 + "h1{font-weight:500;font-size:28px}"
@@ -211,7 +238,7 @@ final class PhoneForm {
                 + "input{width:100%;box-sizing:border-box;padding:14px 16px;border:0;border-radius:14px;color:#111}"
                 + "button,a{display:block;margin-top:22px;text-align:center;text-decoration:none;"
                 + "background:#e6edf3;color:#111;border:0;border-radius:14px;padding:14px}"
-                + "</style></head><body><main><h1>添加订阅</h1>" + body + "</main></body></html>";
+                + "</style></head><body><main><h1>" + escape(title) + "</h1>" + body + "</main></body></html>";
     }
 
     private void loop() {
@@ -269,6 +296,23 @@ final class PhoneForm {
             }
             String text = new String(body, 0, got, "UTF-8");
             String path = path(request);
+            SourceSink sink = sourceSink;
+            if (sink != null) {
+                if (request.startsWith("POST ")) {
+                    String url = field(text, "url");
+                    if (url.length() == 0) {
+                        write(client, 400, sourcePage(false));
+                    } else {
+                        sink.save(url);
+                        write(client, 200, sourcePage(true));
+                    }
+                } else if (request.startsWith("GET ")) {
+                    write(client, 200, sourcePage(false));
+                } else {
+                    write(client, 404, sourcePage(false));
+                }
+                return;
+            }
             if (request.startsWith("POST ") && "/confirm".equals(path)) {
                 if ("1".equals(field(text, "again"))) {
                     again(client, text);

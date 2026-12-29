@@ -235,9 +235,9 @@ final class MenuColumn {
         int split = section.zh.length();
         span.setSpan(new FontSpan(selected ? fonts.medium : fonts.light, zhSize), 0, split, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
         span.setSpan(new ForegroundColorSpan(fonts.primary), 0, split, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new FontSpan(selected ? fonts.regular : fonts.thin, enSize), split, text.length(),
+        span.setSpan(new FontSpan(selected ? fonts.regular : fonts.light, enSize), split, text.length(),
                 SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
-        span.setSpan(new ForegroundColorSpan(selected ? fonts.primary : fonts.english), split, text.length(),
+        span.setSpan(new ForegroundColorSpan(fonts.primary), split, text.length(),
                 SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
         return span;
     }
@@ -363,7 +363,7 @@ final class MenuColumn {
             view.setIncludeFontPadding(false);
             view.setSingleLine(true);
             view.setGravity(Gravity.CENTER_VERTICAL);
-            view.setText(menuLabel(section, selected, 40f, 32f));
+            view.setText(menuLabel(section, selected, 40f, 36f));
             view.setShadowLayer(8f, 0f, 1f, 0xCC000000);
             view.setContentDescription(section.zh + " " + section.en);
             view.setLayoutParams(LauncherScreen.params(0, 0, 480, 56));

@@ -79,32 +79,18 @@ final class QuickPanel {
         return quickOpen;
     }
 
-    /** “配置地址”这一行的下标；行数随设备状态变化，所以不能写死。 */
-    private int configIndex = -1;
     private int backgroundIndex = -1;
-    private int sourceIndex = -1;
-    private int homeIndex = -1;
-
-    boolean isConfigSelected() {
-        return quickRows != null && quickIndex == configIndex;
-    }
+    private int settingsIndex = -1;
 
     boolean isBackgroundSelected() {
         return quickRows != null && quickIndex == backgroundIndex;
     }
 
-    boolean isSourceSelected() {
-        return quickRows != null && quickIndex == sourceIndex;
-    }
-
-    boolean isHomeSelected() {
-        return quickOpen && quickRows != null && quickIndex == homeIndex;
+    boolean isSettingsSelected() {
+        return quickOpen && quickRows != null && quickIndex == settingsIndex;
     }
 
     void refreshHome() {
-        if (quickOpen && quickRows != null) {
-            quickRows[homeIndex].setHomeEnabled(HomeMode.enabled(screen.getContext()));
-        }
     }
 
     void setBackgroundRow() {
@@ -115,16 +101,11 @@ final class QuickPanel {
     }
 
     private String backgroundKind() {
-        return Text.of(screen.getContext(), HomeBackdrop.videoMode(screen.getContext())
-                ? R.string.background_video : R.string.background_image);
-    }
-
-    void setConfigRow(String url, String status) {
-        if (quickRows == null || configIndex < 0 || configIndex >= quickRows.length) {
-            return;
+        String key = HomeBackdrop.videoKey(screen.getContext());
+        if (key.startsWith("pixabay:")) {
+            return Text.of(screen.getContext(), R.string.background_pixabay);
         }
-        String label = url == null || url.length() == 0 ? Text.of(screen.getContext(), R.string.config_address) : url;
-        quickRows[configIndex].setLabel(label, status);
+        return Text.of(screen.getContext(), R.string.background_apple);
     }
 
     void toggle() {
@@ -175,29 +156,19 @@ final class QuickPanel {
     void addQuickPanel() {
         // 行内容来自真实设备状态；读不到的项不显示。
         java.util.ArrayList<QuickItem> items = new java.util.ArrayList<QuickItem>();
+        settingsIndex = items.size();
         items.add(new QuickItem(R.drawable.ic_settings, Text.of(screen.getContext(), R.string.quick_settings), null));
         backgroundIndex = items.size();
         items.add(new QuickItem(R.drawable.ic_wallpaper, Text.of(screen.getContext(), R.string.quick_background),
                 backgroundKind()));
-        sourceIndex = items.size();
-        items.add(new QuickItem(R.drawable.ic_play, Text.of(screen.getContext(), R.string.quick_source_priority),
-                null));
-        homeIndex = items.size();
-        items.add(new QuickItem(R.drawable.ic_home, Text.of(screen.getContext(), R.string.quick_home), ""));
-        DeviceStatus.Row network = DeviceStatus.network(screen.getContext());
-        if (network != null) {
-            items.add(new QuickItem(R.drawable.ic_wifi, network.title, network.status));
-        }
         items.add(new QuickItem(R.drawable.ic_cast, DeviceStatus.deviceName(screen.getContext()), Text.of(screen.getContext(), R.string.quick_castable)));
-        configIndex = items.size();
-        items.add(new QuickItem(R.drawable.ic_library, Text.of(screen.getContext(), R.string.config_address), Text.of(screen.getContext(), R.string.config_unset)));
         DeviceStatus.Row storage = DeviceStatus.removableStorage(screen.getContext());
         if (storage != null) {
             items.add(new QuickItem(R.drawable.ic_usb, storage.title, storage.status));
         }
         quickRows = new QuickRow[items.size()];
         for (int i = 0; i < items.size(); i++) {
-            quickRows[i] = new QuickRow(items.get(i), QUICK_TOP + QUICK_PITCH * i, i == homeIndex);
+            quickRows[i] = new QuickRow(items.get(i), QUICK_TOP + QUICK_PITCH * i, false);
         }
         GradientDrawable cursorFace = new GradientDrawable();
         cursorFace.setCornerRadius(44f);

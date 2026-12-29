@@ -2,7 +2,7 @@ package com.nextv.launcher;
 
 import android.content.Context;
 
-/** The subscription address entered from the right-hand menu. */
+/** 播放源内核地址，在订阅管理里填写。 */
 final class SourceConfig {
     private static final String PREF = "source";
     private static final String URL = "url";

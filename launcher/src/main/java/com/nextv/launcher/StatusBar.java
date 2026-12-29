@@ -23,7 +23,7 @@ final class StatusBar {
     void addStatus() {
         clock = new ClockReadout(screen.getContext(), fonts);
         clock.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        screen.addView(clock, LauncherScreen.params(MenuColumn.LABEL_LEFT, 72, 860, 220));
+        screen.addView(clock, LauncherScreen.params(MenuColumn.LABEL_LEFT, 104, 860, 220));
         setClock(System.currentTimeMillis());
     }
 

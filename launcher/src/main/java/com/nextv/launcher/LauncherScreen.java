@@ -80,7 +80,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     private static final long COVER_COMPOSE_MS = 80L;
     private boolean stopAfterDraw;
     private final Runnable stopCoveredVideo = () -> {
-        if (coversWallpaper()) {
+        if (pausesBackdropVideo()) {
             video.play(null, wallpaperView);
         }
     };
@@ -89,6 +89,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     private BackgroundBoard backgroundBoard;
     private BackgroundBoard.Listener backgroundListener;
     private WatchSourceBoard sourceBoard;
+    private SettingsBoard settingsBoard;
     private static final long IDLE_FADE_OUT_MS = 800L;
     private static final long IDLE_FADE_IN_MS = 300L;
     private float chromeAlpha = 1f;
@@ -111,9 +112,17 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     private CatalogBoard.Pick catalogPick;
     private SubscriptionBoard subscriptions;
     private SubscriptionBoard.Opened feedOpened;
+    private SubscriptionBoard.SourceSaved sourceSaved;
 
     void setFeedOpened(SubscriptionBoard.Opened opened) {
         feedOpened = opened;
+    }
+
+    void setSourceSaved(SubscriptionBoard.SourceSaved saved) {
+        sourceSaved = saved;
+        if (subscriptions != null) {
+            subscriptions.setSourceSaved(saved);
+        }
     }
 
     interface SectionChange {
@@ -123,6 +132,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     LauncherScreen(Context context) {
         super(context);
         setClipChildren(false);
+        PosterLoader.useDiskCache(new java.io.File(context.getCacheDir(), "posters"));
     }
 
     void present(int sectionIndex, int cardIndex, long nowMillis, boolean animate, int direction, boolean horizontal) {
@@ -233,16 +243,12 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         return quick.isOpen();
     }
 
-    boolean isConfigSelected() {
-        return quick.isConfigSelected();
-    }
-
     boolean isBackgroundSelected() {
         return quick.isBackgroundSelected();
     }
 
-    boolean isSourceSelected() {
-        return quick.isSourceSelected();
+    boolean isSettingsSelected() {
+        return quick.isSettingsSelected();
     }
 
     void setBackgroundRow() {
@@ -266,6 +272,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         rail.setHostVisibility(GONE);
         status.setClockVisible(false);
         backgroundBoard.open();
+        syncCoveredBackdrop();
     }
 
     void hideBackgroundBoard() {
@@ -276,10 +283,49 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         menu.setMenuVisible(true);
         rail.setHostVisibility(VISIBLE);
         status.setClockVisible(true);
+        syncCoveredBackdrop();
     }
 
     boolean isBackgroundBoardOpen() {
         return backgroundBoard != null && backgroundBoard.isOpen();
+    }
+
+    void showSettingsBoard() {
+        ensureChrome();
+        if (settingsBoard == null) {
+            settingsBoard = new SettingsBoard(this, fonts);
+        }
+        menu.setMenuVisible(false);
+        rail.setHostVisibility(GONE);
+        status.setClockVisible(false);
+        settingsBoard.open();
+        syncCoveredBackdrop();
+    }
+
+    void hideSettingsBoard() {
+        if (settingsBoard == null || !settingsBoard.isOpen()) {
+            return;
+        }
+        settingsBoard.close();
+        menu.setMenuVisible(true);
+        rail.setHostVisibility(VISIBLE);
+        status.setClockVisible(true);
+        syncCoveredBackdrop();
+    }
+
+    boolean isSettingsBoardOpen() {
+        return settingsBoard != null && settingsBoard.isOpen();
+    }
+
+    void refreshSettingsBoard() {
+        if (settingsBoard != null) {
+            settingsBoard.refresh();
+        }
+    }
+
+    /** @return false 时调用方关掉系统设置 */
+    boolean onSettingsKey(int keyCode, int repeat) {
+        return settingsBoard != null && settingsBoard.onKey(keyCode, repeat);
     }
 
     void showSourceBoard() {
@@ -315,10 +361,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     /** @return false 时调用方关掉背景面板 */
     boolean onBackgroundKey(int keyCode, int repeat) {
         return backgroundBoard != null && backgroundBoard.onKey(keyCode, repeat);
-    }
-
-    void setConfigRow(String url, String status) {
-        quick.setConfigRow(url, status);
     }
 
     void toggleQuickPanel() {
@@ -362,11 +404,11 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         chromeHost.setClipChildren(false);
         addView(chromeHost, new LayoutParams(DesignScaleLayout.DESIGN_WIDTH, DesignScaleLayout.DESIGN_HEIGHT));
         placingChrome = true;
-        floatShade = ShadeView.leftRight(getContext(), 0xCC000000, 0x66000000, Color.TRANSPARENT);
+        floatShade = ShadeView.leftRight(getContext(), 0x99000000, 0x40000000, Color.TRANSPARENT);
         floatShade.setLayerType(LAYER_TYPE_HARDWARE, null);
         floatShade.setVisibility(floatShadeOn ? VISIBLE : GONE);
         addView(floatShade, new LayoutParams(DesignScaleLayout.DESIGN_WIDTH, DesignScaleLayout.DESIGN_HEIGHT));
-        leftScrim = ShadeView.leftRight(getContext(), 0xCC000000, Color.TRANSPARENT);
+        leftScrim = ShadeView.leftRight(getContext(), 0x99000000, Color.TRANSPARENT);
         leftScrim.setLayerType(LAYER_TYPE_HARDWARE, null);
         addView(leftScrim, new LayoutParams(452, DesignScaleLayout.DESIGN_HEIGHT));
         applyWallpaper(true);
@@ -547,6 +589,14 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
                     }
                 }
             });
+            subscriptions.setSourceSaved(new SubscriptionBoard.SourceSaved() {
+                @Override
+                public void onSourceSaved(String url) {
+                    if (sourceSaved != null) {
+                        sourceSaved.onSourceSaved(url);
+                    }
+                }
+            });
         }
         menu.setMenuVisible(false);
         rail.setHostVisibility(GONE);
@@ -575,8 +625,15 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     }
 
     /** 订阅封面画好了：还停在影视仓首页就换上带封面的卡片。 */
+    void refreshSubscriptionBoard() {
+        if (subscriptions != null && subscriptions.isOpen()) {
+            subscriptions.refreshCovers();
+        }
+    }
+
     void refreshSubscriptionCovers() {
         if (!chromeReady || shelfOpen() || isSubscriptionOpen()) {
+            refreshSubscriptionBoard();
             return;
         }
         LauncherContent.sections()[LauncherContent.SUBSCRIPTION].cards =
@@ -652,9 +709,6 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
     /** 打开时铺背景（图片或视频）并收起半透明遮罩；关闭时只留遮罩。 */
     void applyWallpaper(boolean on) {
         wallpaperOn = on;
-        if (on && homeWallpaper == null) {
-            homeWallpaper = BitmapFactory.decodeResource(getResources(), R.drawable.bg_home);
-        }
         syncColumnScrim();
         syncShade();
         syncVideo();
@@ -743,29 +797,22 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             return;
         }
         stillLoading = true;
-        Tasks.io("backdrop-still", new Runnable() {
-            @Override
-            public void run() {
-                final Bitmap still = VideoStill.load(path);
-                post(new Runnable() {
-                    @Override
-                    public void run() {
-                        stillLoading = false;
-                        if (!path.equals(videoPath)) {
-                            PosterFace.recycle(still);
-                            loadStill();
-                            return;
-                        }
-                        stillPath = path;
-                        videoStill = still;
-                        if (still == null) {
-                            captureVideoStill();
-                        } else {
-                            syncWallpaperView();
-                        }
+        Tasks.io("backdrop-still", () -> {
+            Bitmap still = VideoStill.load(path);
+            post(() -> {
+                stillLoading = false;
+                if (path.equals(videoPath)) {
+                    stillPath = path;
+                    videoStill = still;
+                    if (still != null) {
+                        homeWallpaper = null;
                     }
-                });
-            }
+                } else {
+                    PosterFace.recycle(still);
+                }
+                // 取帧期间页面、视频或前台状态都可能已改变，按当前状态决定是否起播。
+                syncVideo();
+            });
         });
     }
 
@@ -774,7 +821,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             return;
         }
         boolean enabled = wallpaperOn && videoActive && videoPath != null;
-        boolean covered = coversWallpaper();
+        boolean covered = pausesBackdropVideo();
         removeCallbacks(stopCoveredVideo);
         // SurfaceView 的隐藏会立即移除独立图层，但新页面要到下一次绘制才盖住透明窗口。
         // 先让新页面提交画面，避免菜单下方短暂露出系统桌面或黑底。
@@ -786,7 +833,8 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
             if (show) {
                 loadStill();
             }
-            video.play(show ? videoPath : null, wallpaperView);
+            // 首次从文件取帧结束后才启动播放器，避免在硬件上同时占用两路解码器。
+            video.play(show && videoPath.equals(stillPath) ? videoPath : null, wallpaperView);
         }
         syncVideoHole();
         syncWallpaperView();
@@ -812,6 +860,13 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         wallpaperFading = false;
         wallpaperView.animate().cancel();
         wallpaperView.setAlpha(1f);
+        // 封面还在准备时不把内置图片当成视频的第一帧。正常返回首页直接复用 videoStill。
+        if (videoPath != null && !videoPath.equals(stillPath)) {
+            return;
+        }
+        if (videoStill == null && homeWallpaper == null) {
+            homeWallpaper = BitmapFactory.decodeResource(getResources(), R.drawable.bg_home);
+        }
         wallpaperView.showPicture(videoStill != null ? videoStill : homeWallpaper);
     }
 
@@ -827,7 +882,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
                     @Override
                     public void run() {
                         wallpaperFading = false;
-                        if (video != null && video.live() && !coversWallpaper()) {
+                        if (video != null && video.live() && !pausesBackdropVideo()) {
                             wallpaperView.setVisibility(INVISIBLE);
                             wallpaperView.setAlpha(1f);
                         }
@@ -840,10 +895,10 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         return playCovering || isCatalogOpen() || isSearchOpen();
     }
 
-    /** 缓存缺失时只截一次正在播放的画面。WallpaperView 已能居中裁切，无需额外的全屏副本。 */
+    /** 文件取帧失败但视频层可读时，再从正在播放的画面补一张封面。 */
     private void captureVideoStill() {
         if (stillCopying || videoStill != null || videoPath == null || !videoPath.equals(stillPath)
-                || video == null || !video.live()) {
+                || video == null || !video.canCapture()) {
             return;
         }
         SurfaceView surface = video.view();
@@ -889,7 +944,13 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
 
     /** 架子、片库、搜索、订阅和播放页已经铺满画面，底下的壁纸和视频不用再画。 */
     private boolean coversWallpaper() {
-        return coversHome() || (shelfOpen() && backdrop.covering()) || isSubscriptionOpen();
+        return coversHome() || (shelfOpen() && backdrop.covering()) || isSubscriptionOpen()
+                || isSettingsBoardOpen();
+    }
+
+    /** 背景面板底下还要留静帧，打开时先停掉视频解码，避免和列表翻滚抢资源。 */
+    private boolean pausesBackdropVideo() {
+        return coversWallpaper() || isBackgroundBoardOpen();
     }
 
     void syncCoveredBackdrop() {
@@ -902,7 +963,7 @@ final class LauncherScreen extends FrameLayout implements PlayScreen {
         if (!(getParent() instanceof DesignScaleLayout)) {
             return;
         }
-        boolean hole = video != null && video.live() && wallpaperOn && videoPath != null && !coversWallpaper();
+        boolean hole = video != null && video.live() && wallpaperOn && videoPath != null && !pausesBackdropVideo();
         ((DesignScaleLayout) getParent()).setVideoHole(hole);
     }
 

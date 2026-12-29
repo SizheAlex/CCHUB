@@ -100,6 +100,9 @@ final class DeviceStatus {
     }
 
     private static String wifiSsid(Context context) {
+        if (!WifiBook.hasScanPermission(context)) {
+            return null;
+        }
         try {
             WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             WifiInfo detail = wifi == null ? null : wifi.getConnectionInfo();
@@ -117,7 +120,7 @@ final class DeviceStatus {
         }
     }
 
-    /** 没定位权限时 getSSID 会被抹掉，但 networkId 还在，可以到已保存的网络里对上名字。 */
+    /** 部分电视只返回 networkId，授权后可从已保存的网络匹配名称。 */
     private static String ssidFromSavedNetworks(WifiManager wifi, WifiInfo detail) {
         if (wifi == null || detail == null || detail.getNetworkId() < 0) {
             return null;
@@ -134,7 +137,7 @@ final class DeviceStatus {
                     return cleanSsid(config.SSID);
                 }
             }
-        } catch (Throwable error) {
+        } catch (SecurityException denied) {
             return null;
         }
         return null;
@@ -142,7 +145,7 @@ final class DeviceStatus {
 
     /**
      * 部分电视系统把 SSID 写在 NetworkCapabilities 里（toString 形如 SSID: "名字"），
-     * 即使 WifiInfo 被抹掉也能读到。
+     * 授权后可作为 WifiInfo 缺少名称时的备用来源。
      */
     private static String ssidFromCapabilities(Context context) {
         try {
