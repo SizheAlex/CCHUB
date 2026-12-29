@@ -17,7 +17,7 @@ final class Notice {
     static final String PLAY = "NexTV/Play";
     /** 夸克网盘：授权、转存、cookie 同步。 */
     static final String DISK = "NexTV/Disk";
-    /** 历史、收藏、已转存等本地数据。 */
+    /** 历史、已转存等本地数据。 */
     static final String DATA = "NexTV/Data";
     /** 海报、背景图、豆瓣。 */
     static final String ART = "NexTV/Art";
@@ -46,7 +46,7 @@ final class Notice {
                 + (error.getMessage() == null ? "" : " " + error.getMessage())));
     }
 
-    /** 短提示：操作性反馈（"已加入收藏"）。 */
+    /** 短提示：操作性反馈。 */
     static void brief(Context context, CharSequence message) {
         if (context == null || message == null || message.length() == 0) {
             return;

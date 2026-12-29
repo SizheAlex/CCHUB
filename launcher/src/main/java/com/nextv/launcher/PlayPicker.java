@@ -56,7 +56,6 @@ final class PlayPicker extends FrameLayout {
     private final TextView metaView;
     private final TextView actorView;
     private final TextView playButton;
-    private final TextView followButton;
     private final TextView sourceButton;
     private final LoadingSpinner sourceSpin;
     /** CCHub 只管影片资料：面板里只选分类，具体哪一条交给 VVPlay 在这个分类里找。 */
@@ -70,7 +69,6 @@ final class PlayPicker extends FrameLayout {
     /** 推荐海报上移时，介绍和按钮跟着走的像素。 */
     private float relatedLiftY;
     private boolean started;
-    private boolean followed;
     private String filmTitle = "";
     private String filmYear = "";
     private String filmArea = "";
@@ -78,7 +76,7 @@ final class PlayPicker extends FrameLayout {
     private String filmActor = "";
     /** 豆瓣 episodes_count，没查到或是电影就是 0。卡片自带的集数文字不算。 */
     private int doubanCount;
-    /** {@link FilmCatalog} 的电影 / 电视剧 / 综艺；豆瓣还没回来是 -1。 */
+    /** {@link DoubanArt} 的电影 / 电视剧 / 综艺；豆瓣还没回来是 -1。 */
     private int filmKind = -1;
     /** 卡片自己写着「N 集」时，豆瓣回来之前先按剧集处理。 */
     private boolean seriesHint;
@@ -92,8 +90,6 @@ final class PlayPicker extends FrameLayout {
     private int chosenWatch = -1;
     private LauncherContent.Card filmCard;
     int actionFocus;
-    /** 详情页写入追更后通知首页重载追更栏。 */
-    private Runnable followWatch;
     private RelatedPick relatedPick;
     private final Runnable hideChromeLater = new Runnable() {
         @Override
@@ -103,7 +99,6 @@ final class PlayPicker extends FrameLayout {
     };
 
     private SourceCatalog.PlayLine[] lines = new SourceCatalog.PlayLine[0];
-    private boolean starPulse;
     private boolean playPulse;
     private int selected;
     private int zone = ZONE_ADDRESS;
@@ -184,15 +179,13 @@ final class PlayPicker extends FrameLayout {
         chromeHost.addView(actorView, PickerStyle.params(70, TITLE_TOP + 160, 1000, 28));
         playButton = actionButton(context, "", 22, medium);
         chromeHost.addView(playButton, PickerStyle.params(70, TITLE_TOP + 231, 168, 112));
-        followButton = actionButton(context, "", 22, medium);
-        chromeHost.addView(followButton, PickerStyle.params(254, TITLE_TOP + 231, 168, 112));
         sourceButton = actionButton(context, "", 22, medium);
-        chromeHost.addView(sourceButton, PickerStyle.params(438, TITLE_TOP + 231, 168, 112));
+        chromeHost.addView(sourceButton, PickerStyle.params(254, TITLE_TOP + 231, 168, 112));
         sourceSpin = new LoadingSpinner(context, ActionIcon.SIZE, Math.max(2f, ActionIcon.SIZE * 0.1f));
         sourceSpin.setLayerType(LAYER_TYPE_HARDWARE, null);
         sourceSpin.setVisibility(GONE);
         chromeHost.addView(sourceSpin, PickerStyle.params(
-                438 + (168 - ActionIcon.SIZE) / 2, TITLE_TOP + 231 + 24, ActionIcon.SIZE, ActionIcon.SIZE));
+                254 + (168 - ActionIcon.SIZE) / 2, TITLE_TOP + 231 + 24, ActionIcon.SIZE, ActionIcon.SIZE));
         orderTitle = PickerStyle.text(context, Text.of(context, R.string.detail_episodes), 26, medium, Color.WHITE);
         orderTitle.setGravity(Gravity.CENTER_VERTICAL);
         chromeHost.addView(orderTitle, PickerStyle.params(70, EpisodeStrip.HEAD_TOP, 90, 48));
@@ -224,7 +217,6 @@ final class PlayPicker extends FrameLayout {
     /** 海报点进来的资料。年份、地区、导演、演员和海报都画在详情页上。 */
     void showFilm(LauncherContent.Card card) {
         filmCard = card;
-        followed = card != null && PlayFollow.has(getContext(), card.id);
         filmYear = card == null || card.year == null ? "" : card.year;
         filmArea = card == null || card.area == null ? "" : card.area;
         filmDirector = card == null || card.director == null ? "" : card.director;
@@ -534,7 +526,7 @@ final class PlayPicker extends FrameLayout {
     }
 
     /**
-     * 返回键先回到播放按钮：推荐列表、收藏/追更、来源都先退到这里。
+     * 返回键先回到播放按钮：推荐列表、来源都先退到这里。
      * 已经在播放按钮上则返回 false，交给外层关掉详情页。
      */
     boolean retreatToPlay() {
@@ -581,7 +573,6 @@ final class PlayPicker extends FrameLayout {
         playingId = "";
         filmTitle = title == null ? "" : title;
         started = false;
-        followed = false;
         filmCard = null;
         filmYear = "";
         filmArea = "";
@@ -918,7 +909,7 @@ final class PlayPicker extends FrameLayout {
 
     /**
      * 确认键。返回 false 表示「播放当前选中的线路和这一集」：播放按钮、选集都走这里。
-     * 「播放源选择」面板里确认只记下线路；追更、倒序、分段各管各的。
+     * 「播放源选择」面板里确认只记下线路；倒序、分段各管各的。
      */
     boolean confirm() {
         playPulse = false;
@@ -937,10 +928,6 @@ final class PlayPicker extends FrameLayout {
         }
         if (zone == ZONE_ACTION) {
             if (actionFocus == 1) {
-                addFollow();
-                return true;
-            }
-            if (actionFocus == 2) {
                 // 扫源中也可以打开面板看已出源；无源且未在扫时才忽略。
                 if (list.hasSources() || sourceScanning()) {
                     list.openPanel();
@@ -984,14 +971,6 @@ final class PlayPicker extends FrameLayout {
     /** 面板里选定的分类（LineGroup），没选过是 -1。 */
     int sourceGroup() {
         return list.chosenGroup();
-    }
-
-    boolean takeStar() {
-        if (!starPulse) {
-            return false;
-        }
-        starPulse = false;
-        return true;
     }
 
     boolean sourcesOpen() {
@@ -1049,10 +1028,6 @@ final class PlayPicker extends FrameLayout {
         list.setGroupWatch(watch);
     }
 
-    void setFollowWatch(Runnable watch) {
-        followWatch = watch;
-    }
-
     void setRelatedPick(RelatedPick pick) {
         relatedPick = pick;
     }
@@ -1069,17 +1044,16 @@ final class PlayPicker extends FrameLayout {
         metaView.setTranslationY(y);
         actorView.setTranslationY(y);
         playButton.setTranslationY(y);
-        followButton.setTranslationY(y);
         sourceButton.setTranslationY(y);
         sourceSpin.setTranslationY(y);
     }
 
     /** 电影详情页：没有选集，底部改成豆瓣推荐。 */
     boolean moviePage() {
-        if (filmKind == FilmCatalog.MOVIE) {
+        if (filmKind == DoubanArt.MOVIE) {
             return true;
         }
-        if (filmKind == FilmCatalog.SERIES || filmKind == FilmCatalog.VARIETY) {
+        if (filmKind == DoubanArt.SERIES || filmKind == DoubanArt.VARIETY) {
             return false;
         }
         return !seriesHint;
@@ -1123,12 +1097,9 @@ final class PlayPicker extends FrameLayout {
         clampMovieZone();
         strip.clampRangeFocus();
         bindPlayLabel();
-        bindFollowLabel();
         styleAction(playButton, ActionIcon.PLAY, true, zone == ZONE_ACTION && actionFocus == 0);
-        styleAction(followButton, followed ? ActionIcon.DONE : ActionIcon.ADD, followed,
-                zone == ZONE_ACTION && actionFocus == 1);
         if (sourceButton.getVisibility() == VISIBLE) {
-            boolean sourceFocused = zone == ZONE_ACTION && actionFocus == 2;
+            boolean sourceFocused = zone == ZONE_ACTION && actionFocus == 1;
             styleSourceAction(sourceFocused);
             if (categoryOnly && preferNetworkSource()) {
                 sourceButton.setTextColor(vvplayInk(sourceButton.getCurrentTextColor() == PickerStyle.FOCUS_TEXT));
@@ -1139,14 +1110,6 @@ final class PlayPicker extends FrameLayout {
         if (list.panelOpen) {
             list.bind();
             list.applyListVisibility();
-        }
-    }
-
-    private void bindFollowLabel() {
-        if (moviePage()) {
-            followButton.setText(followed ? R.string.detail_favorited : R.string.detail_favorite);
-        } else {
-            followButton.setText(followed ? R.string.detail_followed : R.string.detail_follow);
         }
     }
 
@@ -1204,7 +1167,6 @@ final class PlayPicker extends FrameLayout {
             actorView.setText(actors);
         }
         bindPlayLabel();
-        bindFollowLabel();
         DoubanArt.WatchSource picked = chosenWatchSource();
         if (categoryOnly && preferNetworkSource()) {
             sourceButton.setText(R.string.source_vvplay);
@@ -1215,12 +1177,12 @@ final class PlayPicker extends FrameLayout {
         }
         boolean sources = list.hasSources();
         boolean scanning = sourceScanning();
-        if (!sources && !scanning && actionFocus == 2) {
-            actionFocus = 1;
+        boolean showSource = categoryOnly || sources || scanning;
+        if (!showSource && actionFocus == 1) {
+            actionFocus = 0;
         }
         // 扫源中也露出按钮；扫源进度用 VVPLAY 文字颜色表示，图标不再转圈。
-        boolean showSource = categoryOnly || sources || scanning;
-        boolean sourceFocused = zone == ZONE_ACTION && actionFocus == 2;
+        boolean sourceFocused = zone == ZONE_ACTION && actionFocus == 1;
         sourceButton.setVisibility(showSource ? VISIBLE : GONE);
         if (showSource) {
             styleSourceAction(sourceFocused);
@@ -1231,8 +1193,6 @@ final class PlayPicker extends FrameLayout {
             stopSourceSpin();
         }
         styleAction(playButton, ActionIcon.PLAY, true, zone == ZONE_ACTION && actionFocus == 0);
-        styleAction(followButton, followed ? ActionIcon.DONE : ActionIcon.ADD, followed,
-                zone == ZONE_ACTION && actionFocus == 1);
     }
 
     private int vvplayInk(boolean onWhite) {
@@ -1314,8 +1274,6 @@ final class PlayPicker extends FrameLayout {
     /** 按钮图标随状态换色：图形用文字色，镂空处用底色。 */
     private static final class ActionIcon extends android.graphics.drawable.Drawable {
         static final int PLAY = 0;
-        static final int ADD = 1;
-        static final int DONE = 2;
         static final int SOURCE = 3;
         static final int SIZE = 30;
         private final int kind;
@@ -1352,28 +1310,10 @@ final class PlayPicker extends FrameLayout {
                 triangle(canvas, x + s * 0.26f, y + s * 0.14f, s * 0.62f);
                 return;
             }
-            if (kind == SOURCE) {
-                canvas.drawRoundRect(new android.graphics.RectF(x, y + s * 0.16f, x + s, y + s * 0.84f),
-                        s * 0.18f, s * 0.18f, paint);
-                paint.setColor(cut);
-                triangle(canvas, x + s * 0.4f, y + s * 0.32f, s * 0.36f);
-                return;
-            }
-            canvas.drawCircle(x + s / 2f, y + s / 2f, s / 2f, paint);
+            canvas.drawRoundRect(new android.graphics.RectF(x, y + s * 0.16f, x + s, y + s * 0.84f),
+                    s * 0.18f, s * 0.18f, paint);
             paint.setColor(cut);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeWidth(s * 0.1f);
-            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            if (kind == DONE) {
-                path.reset();
-                path.moveTo(x + s * 0.28f, y + s * 0.52f);
-                path.lineTo(x + s * 0.44f, y + s * 0.67f);
-                path.lineTo(x + s * 0.72f, y + s * 0.36f);
-                canvas.drawPath(path, paint);
-                return;
-            }
-            canvas.drawLine(x + s * 0.3f, y + s / 2f, x + s * 0.7f, y + s / 2f, paint);
-            canvas.drawLine(x + s / 2f, y + s * 0.3f, x + s / 2f, y + s * 0.7f, paint);
+            triangle(canvas, x + s * 0.4f, y + s * 0.32f, s * 0.36f);
         }
 
         private void triangle(android.graphics.Canvas canvas, float left, float top, float height) {
@@ -1440,14 +1380,6 @@ final class PlayPicker extends FrameLayout {
             }
         }
         return seen ? value : 0;
-    }
-
-    private void addFollow() {
-        followed = true;
-        if (filmCard != null) {
-            PlayFollow.remember(getContext(), filmCard, filmCard.picture, strip.episode, "", 0L, 0L, followWatch);
-        }
-        bind();
     }
 
     private SourceCatalog.PlayLine current() {

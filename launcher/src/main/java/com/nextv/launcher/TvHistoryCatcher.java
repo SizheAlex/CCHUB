@@ -29,11 +29,6 @@ import java.util.Locale;
  * 央视频TV {@code com.tv.history.add}/{@code .secure.add}
  * （{@code packageName=com.newtv.cboxtv}），康佳路径另发 {@code com.tv.playrecord.add.to.konka.videorecords}；
  * NexTV Player {@code com.tv.history.add}（{@code packageName=com.nextv.player}）。
- * <p>
- * 追更/收藏（落 {@link PlayFollow}）：酷喵 {@code com.tv.ali.favorite.add}；
- * 奇异果 / 小电视 TCL / 央视频 {@code com.tv.favorite.add}；
- * 极光 {@code com.tv.favorite.add}/{@code .secure.add}（云配 {@code watch_action.follow}）；
- * NexTV Player {@code com.tv.favorite.add}。
  * 日志：{@code adb logcat -s NexTV/TvHistory:V}；落盘 {@code files/probe-tv-history.log}。
  */
 public final class TvHistoryCatcher extends BroadcastReceiver {
@@ -41,25 +36,17 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
 
     static final String ACTION_ALI_ADD = "com.tv.ali.history.add";
     static final String ACTION_ALI_DEL = "com.tv.ali.history.del.tolauncher";
-    static final String ACTION_ALI_FAV_ADD = "com.tv.ali.favorite.add";
-    static final String ACTION_ALI_FAV_DEL = "com.tv.ali.favorite.del.tolauncher";
     static final String ACTION_TV_ADD = "com.tv.history.add";
     static final String ACTION_TV_DEL = "com.tv.history.del.tolauncher";
     static final String ACTION_TV_SECURE_ADD = "com.tv.history.secure.add";
     static final String ACTION_TV_SECURE_DEL = "com.tv.history.secure.del.tolauncher";
     static final String ACTION_LIVE_ADD = "com.tv.live.history.add";
-    static final String ACTION_FAV_ADD = "com.tv.favorite.add";
-    static final String ACTION_FAV_SECURE_ADD = "com.tv.favorite.secure.add";
-    static final String ACTION_FAV_DEL = "com.tv.favorite.del.tolauncher";
-    static final String ACTION_FAV_SECURE_DEL = "com.tv.favorite.secure.del.tolauncher";
     static final String ACTION_KONKA_ADD = "com.tv.playrecord.add.to.konka.videorecords";
     static final String ACTION_KONKA_DEL = "com.tv.playrecord.delete.to.konka.videorecords";
     static final String ACTION_COOCAA_ADD = "coocaa.intent.action.broadcast.thirdplayrecords";
     /** 芒果非 TCL 渠道（CommonHistorySender），如 com.mgtv.tv / HWQJF。 */
     static final String ACTION_MGTV_COMMON_ADD = "com.mgtv.history.add";
     static final String ACTION_MGTV_COMMON_DEL = "com.mgtv.history.del";
-    /** 酷喵酷开渠道收藏。 */
-    static final String ACTION_COOCAA_FAV_ADD = "coocaa.intent.action.broadcast.thirdplaycollects";
 
     static final String PKG_YST = "com.xiaodianshi.tv.yst";
     static final String PKG_CIBN = "com.cibn.tv";
@@ -92,16 +79,9 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
             ACTION_LIVE_ADD,
             ACTION_ALI_ADD,
             ACTION_ALI_DEL,
-            ACTION_ALI_FAV_ADD,
-            ACTION_ALI_FAV_DEL,
-            ACTION_FAV_ADD,
-            ACTION_FAV_DEL,
-            ACTION_FAV_SECURE_ADD,
-            ACTION_FAV_SECURE_DEL,
             ACTION_KONKA_ADD,
             ACTION_KONKA_DEL,
             ACTION_COOCAA_ADD,
-            ACTION_COOCAA_FAV_ADD,
             ACTION_MGTV_COMMON_ADD,
             ACTION_MGTV_COMMON_DEL,
     };
@@ -149,14 +129,6 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
             return;
         }
         String action = intent.getAction();
-        if (isFavoriteDel(action)) {
-            ingestFavoriteDel(context, intent, action);
-            return;
-        }
-        if (isFavoriteAdd(action)) {
-            ingestFavoriteAdd(context, intent, action);
-            return;
-        }
         if (isHistoryDel(action)) {
             ingestHistoryDel(context, intent, action);
             return;
@@ -200,19 +172,6 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
         if (ACTION_TV_ADD.equals(action) || ACTION_KONKA_ADD.equals(action) || ACTION_COOCAA_ADD.equals(action)) {
             ingestYst(context, intent, action);
         }
-    }
-
-    private static boolean isFavoriteAdd(String action) {
-        return ACTION_FAV_ADD.equals(action)
-                || ACTION_FAV_SECURE_ADD.equals(action)
-                || ACTION_ALI_FAV_ADD.equals(action)
-                || ACTION_COOCAA_FAV_ADD.equals(action);
-    }
-
-    private static boolean isFavoriteDel(String action) {
-        return ACTION_FAV_DEL.equals(action)
-                || ACTION_FAV_SECURE_DEL.equals(action)
-                || ACTION_ALI_FAV_DEL.equals(action);
     }
 
     private static boolean isHistoryDel(String action) {
@@ -295,303 +254,6 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
             PlayHistory.removeByOriginPkg(context, pkg, null);
             Notice.info(TAG, "history cleared pkg=" + pkg);
         }
-    }
-
-    /** 收藏/追剧 add → {@link PlayFollow}（分流同历史）。 */
-    private static void ingestFavoriteAdd(Context context, Intent intent, String action) {
-        // 酷喵：非 TCL 发 ali.favorite.add；TCL 发通用 favorite.add 且 packageName=com.cibn.tv。
-        if (ACTION_ALI_FAV_ADD.equals(action) || ACTION_COOCAA_FAV_ADD.equals(action) || fromCibn(intent)) {
-            ingestYoukuFavorite(context, intent);
-            return;
-        }
-        if (fromNextv(intent)) {
-            ingestNextvFavorite(context, intent);
-            return;
-        }
-        if (fromKtcpFavorite(context, intent, action)) {
-            ingestKtcpFavorite(context, intent, action);
-            return;
-        }
-        if (fromNewtv(intent)) {
-            ingestNewtvFavorite(context, intent);
-            return;
-        }
-        if (fromQiyi(intent)) {
-            ingestQiyiFavorite(context, intent);
-            return;
-        }
-        if (fromYstFavorite(intent)) {
-            ingestYstFavorite(context, intent);
-        }
-    }
-
-    private static boolean fromCibn(Intent intent) {
-        String pkg = first(first(text(intent, "packageName"), text(intent, "package_name")),
-                first(text(intent, "srcApp"), text(intent, "srcapp")));
-        return PKG_CIBN.equals(pkg) || pkg.indexOf("cibn") >= 0;
-    }
-
-    private static void ingestFavoriteDel(Context context, Intent intent, String action) {
-        boolean encrypted = ACTION_FAV_SECURE_DEL.equals(action) && intent.getBooleanExtra("encrypt", false);
-        int encryptType = 0;
-        Bundle extras = intent.getExtras();
-        if (extras != null && extras.containsKey("encryptType")) {
-            Object raw = extras.get("encryptType");
-            if (raw instanceof Number) {
-                encryptType = ((Number) raw).intValue();
-            }
-        }
-        byte[] encryptIv = extras == null ? null : extras.getByteArray("encryptIv");
-        String videoId = encrypted
-                ? ktcpText(context, intent, "videoId", true, encryptType, encryptIv)
-                : first(text(intent, "videoId"), text(intent, "showId"), text(intent, "programId"));
-        String pkg = encrypted
-                ? first(ktcpText(context, intent, "package_name", true, encryptType, encryptIv),
-                ktcpText(context, intent, "packageName", true, encryptType, encryptIv))
-                : first(first(text(intent, "packageName"), text(intent, "package_name")),
-                first(text(intent, "srcApp"), text(intent, "srcapp")));
-        if (ACTION_ALI_FAV_DEL.equals(action) || PKG_CIBN.equals(pkg) || pkg.indexOf("cibn") >= 0) {
-            removeFollow(context, videoId, PKG_CIBN, "cibn:");
-            return;
-        }
-        if (fromNextv(intent) || PKG_NEXTV.equals(pkg) || pkg.indexOf("nextv.player") >= 0) {
-            removeFollow(context, videoId, PKG_NEXTV, "nextv:");
-            return;
-        }
-        if (isKtcpPackage(pkg) || fromKtcpFavorite(context, intent, action)) {
-            String ktcpPkg = normalizeKtcpPackage(context, pkg);
-            removeFollow(context, videoId, ktcpPkg, "ktcp:");
-            return;
-        }
-        if (fromNewtv(intent) || PKG_NEWTV.equals(pkg)) {
-            removeFollow(context, videoId, PKG_NEWTV, "newtv:");
-            return;
-        }
-        if (fromQiyi(intent) || PKG_QIYI.equals(pkg)) {
-            removeFollow(context, videoId, PKG_QIYI, "qiyi:");
-            return;
-        }
-        if (fromYstFavorite(intent) || PKG_YST.equals(pkg) || pkg.indexOf("xiaodianshi") >= 0) {
-            removeFollow(context, videoId, PKG_YST, "yst:");
-        }
-    }
-
-    private static void removeFollow(Context context, String videoId, String pkg, String idPrefix) {
-        if (videoId != null && videoId.length() > 0) {
-            PlayFollow.remove(context, idPrefix + videoId, null);
-            Notice.info(TAG, "follow removed " + idPrefix + videoId);
-            return;
-        }
-        if (pkg != null && pkg.length() > 0) {
-            PlayFollow.removeByOriginPkg(context, pkg, null);
-            Notice.info(TAG, "follow cleared pkg=" + pkg);
-        }
-    }
-
-    /**
-     * 酷喵收藏/追剧。字段对齐 {@code DmodeDataManager.sendFavAdd}：
-     * {@code videoId}/{@code programId}/{@code showId}、{@code videoName}、封面、{@code uri}、{@code showStrId}；
-     * 酷开渠道路径用 {@code title}/{@code id}/{@code imageUrl}。
-     */
-    private static void ingestYoukuFavorite(Context context, Intent intent) {
-        String showId = first(first(text(intent, "showId"), text(intent, "programId")),
-                first(text(intent, "videoId"), text(intent, "id")));
-        if (showId.length() == 0) {
-            Notice.warn(TAG, "youku favorite skip: empty id");
-            return;
-        }
-        String title = first(text(intent, "videoName"), text(intent, "title"));
-        if (title.length() == 0) {
-            title = titleFromHistory(context, "cibn:" + showId);
-        }
-        if (title.length() == 0) {
-            title = showId;
-        }
-        String cover = first(first(text(intent, "videoHorImgUrl"), text(intent, "videoHImgUrl")),
-                first(text(intent, "videoImgUrl"), text(intent, "imageUrl")));
-        String episodeName = first(text(intent, "episodeName"), text(intent, "updateInfo"),
-                text(intent, "tips"));
-        long position = number(intent, "currentPosition");
-        if (position == 0L) {
-            position = number(intent, "position");
-        }
-        long duration = number(intent, "duration");
-        String openUri = text(intent, "uri");
-        if (openUri.length() == 0) {
-            openUri = "cibntv_yingshi://yingshi_detail/?from=dfavor&id=" + showId;
-        }
-        String pkg = first(first(text(intent, "srcapp"), text(intent, "srcApp")),
-                first(text(intent, "packageName"), text(intent, "package_name")));
-        if (pkg.length() == 0 || pkg.indexOf("cibn") < 0) {
-            pkg = PKG_CIBN;
-        }
-        long updatedAt = viewTimeOf(intent);
-        if (updatedAt <= 0L) {
-            updatedAt = number(intent, "saveTime");
-        }
-        saveFollow(context, "cibn:" + showId, title, cover, episodeName, position, duration, pkg, openUri,
-                Text.of(context, R.string.history_origin_cibn), updatedAt, null);
-    }
-
-    /** 收藏广播偶发不带片名时，用同 id 历史标题补上。 */
-    private static String titleFromHistory(Context context, String id) {
-        if (context == null || id == null || id.length() == 0) {
-            return "";
-        }
-        LauncherContent.Card[] cards = PlayHistory.load(context);
-        for (int i = 0; i < cards.length; i++) {
-            LauncherContent.Card card = cards[i];
-            if (card != null && id.equals(card.id) && card.title != null && card.title.length() > 0) {
-                return card.title;
-            }
-        }
-        return "";
-    }
-
-    private static void ingestKtcpFavorite(Context context, Intent intent, String action) {
-        boolean encrypted = intent.getBooleanExtra("encrypt", false)
-                || ACTION_FAV_SECURE_ADD.equals(action);
-        int encryptType = 0;
-        Bundle extras = intent.getExtras();
-        if (extras != null && extras.containsKey("encryptType")) {
-            Object raw = extras.get("encryptType");
-            if (raw instanceof Number) {
-                encryptType = ((Number) raw).intValue();
-            }
-        }
-        byte[] encryptIv = extras == null ? null : extras.getByteArray("encryptIv");
-        String title = ktcpText(context, intent, "videoName", encrypted, encryptType, encryptIv);
-        if (title.length() == 0) {
-            return;
-        }
-        String videoId = ktcpText(context, intent, "videoId", encrypted, encryptType, encryptIv);
-        if (videoId.length() == 0) {
-            return;
-        }
-        String cover = first(
-                ktcpText(context, intent, "horizontalImgUrl", encrypted, encryptType, encryptIv),
-                ktcpText(context, intent, "videoImgUrl", encrypted, encryptType, encryptIv));
-        String episodeName = first(
-                ktcpText(context, intent, "updateInfo", encrypted, encryptType, encryptIv),
-                ktcpText(context, intent, "episodeName", encrypted, encryptType, encryptIv));
-        long position = number(intent, "currentPosition");
-        if (position < 0L) {
-            position = 0L;
-        }
-        long duration = number(intent, "duration");
-        String cmdInfo = ktcpText(context, intent, "cmdInfo", encrypted, encryptType, encryptIv);
-        String episodeId = ktcpText(context, intent, "episodeId", encrypted, encryptType, encryptIv);
-        if ("-1".equals(episodeId)) {
-            episodeId = "";
-        }
-        String srcApp = first(
-                ktcpText(context, intent, "srcApp", encrypted, encryptType, encryptIv),
-                ktcpText(context, intent, "srcapp", encrypted, encryptType, encryptIv),
-                ACTION_KTCP_DETAIL);
-        String pkg = normalizeKtcpPackage(context,
-                first(ktcpText(context, intent, "package_name", encrypted, encryptType, encryptIv),
-                        ktcpText(context, intent, "packageName", encrypted, encryptType, encryptIv)));
-        String openUri = buildKtcpOpenUri(srcApp, pkg, videoId, "", episodeId, cmdInfo);
-        String detail = episodeName.length() > 0 && !episodeName.equals(title) ? episodeName : "";
-        saveFollow(context, "ktcp:" + videoId, title, cover, detail, position, duration, pkg, openUri,
-                Text.of(context, R.string.history_origin_ktcp), viewTimeOf(intent), episodeId);
-    }
-
-    private static void ingestQiyiFavorite(Context context, Intent intent) {
-        String title = text(intent, "videoName");
-        if (title.length() == 0) {
-            return;
-        }
-        String videoId = text(intent, "videoId");
-        if (videoId.length() == 0) {
-            return;
-        }
-        String cover = text(intent, "videoImgUrl");
-        String episodeName = first(text(intent, "updateInfo"), text(intent, "episodeName"));
-        long position = number(intent, "currentPosition");
-        long duration = number(intent, "duration");
-        String pkg = first(text(intent, "packageName"), PKG_QIYI);
-        String srcApp = first(text(intent, "srcApp"), ACTION_QIYI_DETAIL);
-        String cmdInfo = text(intent, "cmdInfo");
-        String cmdstring = text(intent, "cmdstring");
-        String episodeId = text(intent, "episodeId");
-        String openUri = buildQiyiOpenUri(srcApp, pkg, videoId, cmdInfo, cmdstring);
-        saveFollow(context, "qiyi:" + videoId, title, cover, episodeName, position, duration, pkg, openUri,
-                Text.of(context, R.string.history_origin_qiyi), viewTimeOf(intent), episodeId);
-    }
-
-    private static void ingestNewtvFavorite(Context context, Intent intent) {
-        String title = text(intent, "videoName");
-        if (title.length() == 0) {
-            return;
-        }
-        String videoId = text(intent, "videoId");
-        if (videoId.length() == 0) {
-            return;
-        }
-        String cover = text(intent, "videoImgUrl");
-        String episodeName = first(text(intent, "updateInfo"), text(intent, "episodeName"),
-                text(intent, "videoSubName"));
-        long position = number(intent, "currentPosition");
-        long duration = number(intent, "duration");
-        String pkg = first(text(intent, "packageName"), PKG_NEWTV);
-        String srcApp = first(text(intent, "srcApp"), ACTION_NEWTV_SPLASH);
-        String episodeId = text(intent, "episodeId");
-        String openUri = buildNewtvOpenUri(srcApp, pkg, videoId, episodeId,
-                position, text(intent, "cmdInfo"), text(intent, "cmdstring"),
-                text(intent, "startUpMode"), text(intent, "paramsJson"), text(intent, "action"));
-        saveFollow(context, "newtv:" + videoId, title, cover, episodeName, position, duration, pkg, openUri,
-                Text.of(context, R.string.history_origin_newtv), viewTimeOf(intent), episodeId);
-    }
-
-    private static void ingestYstFavorite(Context context, Intent intent) {
-        String title = text(intent, "videoName");
-        if (title.length() == 0) {
-            title = text(intent, "title");
-        }
-        if (title.length() == 0) {
-            return;
-        }
-        String videoId = first(text(intent, "videoId"), text(intent, "id"));
-        if (videoId.length() == 0) {
-            return;
-        }
-        String cover = ystLandscapeCover(first(text(intent, "videoImgUrl"), text(intent, "imageUrl")));
-        String episodeName = first(text(intent, "episodeName"), text(intent, "updateInfo"));
-        long position = number(intent, "currentPosition");
-        long duration = number(intent, "duration");
-        String pkg = normalizeYstPkg(first(text(intent, "packageName"), text(intent, "srcApp"), PKG_YST));
-        String cmdInfo = text(intent, "cmdInfo");
-        String episodeId = text(intent, "episodeId");
-        boolean bangumi = isBangumi(cmdInfo, text(intent, "uri"), text(intent, "action"));
-        long progressSec = progressSeconds(position, duration);
-        String openUri = buildYstUri(videoId, episodeId, bangumi, progressSec, "tcl");
-        saveFollow(context, "yst:" + videoId, title, cover, episodeName, position, duration, pkg, openUri,
-                Text.of(context, R.string.history_origin_yst), viewTimeOf(intent), episodeId);
-    }
-
-    private static boolean fromKtcpFavorite(Context context, Intent intent, String action) {
-        if (ACTION_FAV_SECURE_ADD.equals(action) || ACTION_FAV_SECURE_DEL.equals(action)
-                || intent.getBooleanExtra("encrypt", false)) {
-            String pkgCipher = first(text(intent, "package_name"), text(intent, "packageName"));
-            if (KtcpHistoryCrypto.matchesPackageCipher(context, pkgCipher)) {
-                return true;
-            }
-            if ((ACTION_FAV_SECURE_ADD.equals(action) || ACTION_FAV_SECURE_DEL.equals(action))
-                    && text(intent, "videoName").length() + text(intent, "videoId").length() > 0) {
-                return true;
-            }
-        }
-        return fromKtcp(context, intent);
-    }
-
-    private static boolean fromYstFavorite(Intent intent) {
-        String pkg = first(text(intent, "packageName"), text(intent, "srcApp"), text(intent, "srcapp"));
-        if (pkg.indexOf("xiaodianshi") >= 0 || PKG_YST.equals(pkg)) {
-            return true;
-        }
-        String cmd = text(intent, "cmdInfo").toLowerCase(Locale.US);
-        return cmd.startsWith("tcl/") || "tcl".equalsIgnoreCase(text(intent, "recTag"));
     }
 
     /** 酷喵推送 → PlayHistory。 */
@@ -1130,26 +792,6 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
                 Text.of(context, R.string.history_origin_nextv), "nextv", viewTimeOf(intent), episodeId);
     }
 
-    private static void ingestNextvFavorite(Context context, Intent intent) {
-        String title = text(intent, "videoName");
-        if (title.length() == 0) {
-            return;
-        }
-        String videoId = text(intent, "videoId");
-        if (videoId.length() == 0) {
-            return;
-        }
-        String cover = first(text(intent, "horizontalImgUrl"), text(intent, "videoImgUrl"));
-        String episodeName = first(text(intent, "episodeName"), text(intent, "updateInfo"));
-        long position = number(intent, "currentPosition");
-        long duration = number(intent, "duration");
-        String episodeId = text(intent, "episodeId");
-        String cmdInfo = text(intent, "cmdInfo");
-        String openUri = buildNextvOpenUri(videoId, title, cmdInfo, episodeId, position);
-        saveFollow(context, "nextv:" + videoId, title, cover, episodeName, position, duration, PKG_NEXTV, openUri,
-                Text.of(context, R.string.history_origin_nextv), viewTimeOf(intent), episodeId);
-    }
-
     /** 拼 intent: URI，打开时还原为 {@link FilmPlay} + title/year/hits/videoId。 */
     private static String buildNextvOpenUri(String videoId, String title, String cmdInfo,
                                             String episodeId, long positionMs) {
@@ -1302,27 +944,6 @@ public final class TvHistoryCatcher extends BroadcastReceiver {
                 + " at=" + updatedAt + " cover=" + cover + " open=" + openUri + " origin=" + originLabel);
         Notice.info(TAG, "history saved " + title + " id=" + id + " pos=" + position
                 + " cover=" + cover + " open=" + openUri);
-    }
-
-    private static void saveFollow(Context context, String id, String title, String cover, String episodeName,
-                                   long position, long duration, String pkg, String openUri,
-                                   String originLabel) {
-        saveFollow(context, id, title, cover, episodeName, position, duration, pkg, openUri,
-                originLabel, -1L, null);
-    }
-
-    private static void saveFollow(Context context, String id, String title, String cover, String episodeName,
-                                   long position, long duration, String pkg, String openUri,
-                                   String originLabel, long updatedAt, String episodeId) {
-        LauncherContent.Card card = new LauncherContent.Card(
-                title, null, false, null, true, 0, cover.length() == 0 ? null : cover,
-                id, "", null, null, null, null, null, null,
-                pkg, openUri.length() == 0 ? null : openUri);
-        PlayFollow.remember(context, card, cover, 0, episodeName == null ? "" : episodeName,
-                position, duration, updatedAt, episodeId, null);
-        Log.i(TAG, "follow mapped title=" + title + " id=" + id + " origin=" + originLabel
-                + " at=" + updatedAt + " cover=" + cover + " open=" + openUri);
-        Notice.info(TAG, "follow saved " + title + " id=" + id + " cover=" + cover + " open=" + openUri);
     }
 
     /** 广播里的 viewTime / datetime；没有则 -1（落盘时用当前时间）。 */

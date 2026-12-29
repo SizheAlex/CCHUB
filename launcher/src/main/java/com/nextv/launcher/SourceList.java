@@ -589,7 +589,7 @@ final class SourceList {
             picker.select(found < 0 ? 0 : found);
         }
         picker.enterZone(PlayPicker.ZONE_ACTION);
-        picker.actionFocus = 2;
+        picker.actionFocus = 1;
         return true;
     }
 
@@ -677,7 +677,7 @@ final class SourceList {
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
             picker.actionFocus = Math.max(0, picker.actionFocus - 1);
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            picker.actionFocus = Math.min(hasSources() ? 2 : 1, picker.actionFocus + 1);
+            picker.actionFocus = Math.min(picker.categoryOnly || hasSources() ? 1 : 0, picker.actionFocus + 1);
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (picker.moviePage()) {
                 picker.related.enterFromAbove();
@@ -911,7 +911,7 @@ final class SourceList {
         return count;
     }
 
-    /** One visible address row: which line, which file (for 网盘 tabs), its label, and the starred key. */
+    /** One visible address row: which line, which file (for 网盘 tabs), and its label. */
     static final class Row {
         final int line;
         final int episode;

@@ -8,18 +8,13 @@ import org.json.JSONObject;
 import java.security.MessageDigest;
 
 /**
- * Player → 桌面行业约定历史/收藏广播（对齐 TCL 系 {@code com.tv.history.*} / {@code com.tv.favorite.*}）。
+ * Player → 桌面行业约定历史广播（对齐 TCL 系 {@code com.tv.history.*}）。
  * 仅在 {@code com.nextv.player} 进程发送；Dock 由 {@link TvHistoryCatcher} 按 {@code packageName} 分流接收。
  */
 final class PlayReport {
     static final String PACKAGE = "com.nextv.player";
     static final String ACTION_PLAY = "com.nextv.player.PLAY";
     static final String ACTION_HISTORY_ADD = "com.tv.history.add";
-    static final String ACTION_HISTORY_DEL = "com.tv.history.del.tolauncher";
-    static final String ACTION_FAVORITE_ADD = "com.tv.favorite.add";
-    static final String ACTION_FAVORITE_DEL = "com.tv.favorite.del.tolauncher";
-    /** @deprecated 旧私有广播；新路径不再发送。 */
-    static final String ACTION = "com.nextv.launcher.PLAYED";
 
     private PlayReport() {
     }
@@ -42,38 +37,6 @@ final class PlayReport {
         context.sendBroadcast(intent);
         Notice.info(Notice.PLAY, "history add " + intent.getStringExtra("videoName")
                 + " id=" + intent.getStringExtra("videoId"));
-    }
-
-    /** 删除一条历史（Player 侧有入口时调用）。 */
-    static void removeHistory(Context context, LauncherContent.Card card) {
-        if (!isPlayerProcess(context) || card == null) {
-            return;
-        }
-        Intent intent = new Intent(ACTION_HISTORY_DEL);
-        putIdentity(intent, card);
-        context.sendBroadcast(intent);
-        Notice.info(Notice.PLAY, "history del id=" + videoId(card));
-    }
-
-    /** 收藏 / 追更。 */
-    static void favorite(Context context, LauncherContent.Card card, SourceCatalog.PlayLine line,
-                         PlayScreen screen, String landscapeUrl) {
-        if (!isPlayerProcess(context) || card == null) {
-            return;
-        }
-        Intent intent = base(ACTION_FAVORITE_ADD, card, line, screen, landscapeUrl);
-        context.sendBroadcast(intent);
-        Notice.info(Notice.PLAY, "favorite add " + intent.getStringExtra("videoName"));
-    }
-
-    static void unfavorite(Context context, LauncherContent.Card card) {
-        if (!isPlayerProcess(context) || card == null) {
-            return;
-        }
-        Intent intent = new Intent(ACTION_FAVORITE_DEL);
-        putIdentity(intent, card);
-        context.sendBroadcast(intent);
-        Notice.info(Notice.PLAY, "favorite del id=" + videoId(card));
     }
 
     private static Intent base(String action, LauncherContent.Card card, SourceCatalog.PlayLine line,

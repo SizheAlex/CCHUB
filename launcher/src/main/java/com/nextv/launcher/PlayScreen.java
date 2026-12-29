@@ -50,16 +50,14 @@ interface PlayScreen {
 
     int playEpisodeIndex();
 
-    /** 用户在播放页按了确认键：返回 true 表示被列表/星标/换源这类操作消费掉了。 */
+    /** 用户在播放页按了确认键：返回 true 表示被列表/换源这类操作消费掉了。 */
     boolean confirmPlay();
 
     boolean takeListOpened();
 
     boolean takeSourceSwitch();
 
-    boolean takeStar();
-
-    /** 刚才的确认是不是「要播放」：播放按钮、确认某个地址或某一集。追更、占位、排序都不算。 */
+    /** 刚才的确认是不是「要播放」：播放按钮、确认某个地址或某一集。占位、排序都不算。 */
     boolean takePlayRequest();
 
     /** 「播放源选择」面板开着就关掉，返回是否关了。 */

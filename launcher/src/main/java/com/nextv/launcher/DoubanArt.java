@@ -27,6 +27,9 @@ import java.util.regex.Pattern;
  * 网络方法都在调用方自己的线程里跑；文案整理复用 FilmMatcher。
  */
 final class DoubanArt {
+    static final int SERIES = 0;
+    static final int MOVIE = 1;
+    static final int VARIETY = 2;
     private static final LruCache<String, String[]> BACKDROP_CACHE = new LruCache<String, String[]>(32);
     private static final String LANDSCAPE_PREF = "douban-cover";
     private static final int PHOTO_PAGE = 50;
@@ -68,7 +71,7 @@ final class DoubanArt {
     static final class SubjectDetail {
         final LauncherContent.Card card;
         final WatchSource[] watches;
-        /** {@link FilmCatalog#SERIES}、{@link FilmCatalog#MOVIE}、{@link FilmCatalog#VARIETY}；认不出是 -1。 */
+        /** {@link #SERIES}、{@link #MOVIE}、{@link #VARIETY}；认不出是 -1。 */
         final int kind;
 
         SubjectDetail(LauncherContent.Card card, WatchSource[] watches) {
@@ -114,16 +117,16 @@ final class DoubanArt {
             return -1;
         }
         if (variety(json.optJSONArray("genres"))) {
-            return FilmCatalog.VARIETY;
+            return VARIETY;
         }
         String subtype = json.optString("subtype", "");
         if ("tv".equals(subtype) || json.optBoolean("is_tv", false)) {
-            return FilmCatalog.SERIES;
+            return SERIES;
         }
         if ("movie".equals(subtype) || !json.optBoolean("is_tv", true)) {
-            return FilmCatalog.MOVIE;
+            return MOVIE;
         }
-        return json.optInt("episodes_count", 0) > 0 ? FilmCatalog.SERIES : FilmCatalog.MOVIE;
+        return json.optInt("episodes_count", 0) > 0 ? SERIES : MOVIE;
     }
 
     static boolean variety(JSONArray genres) {
@@ -843,16 +846,6 @@ final class DoubanArt {
 
     static String doubanBody(String address) {
         return request(address, "api-client/1 com.douban.frodo/7.0", "https://m.douban.com/", false, 262144);
-    }
-
-    /** 豆瓣推荐接口只认这套小程序头，用应用头会直接 400。 */
-    static String recommendBody(String address) {
-        return request(address,
-                "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                        + "Chrome/53.0.2785.143 Safari/537.36 MicroMessenger/7.0.9.501 "
-                        + "NetType/WIFI MiniProgramEnv/Windows WindowsWechat",
-                "https://servicewechat.com/wx2f9b06c1de1ccfca/84/page-frame.html",
-                false, 262144);
     }
 
     static String request(String address, String agent, String referer, boolean ajax, int maxBytes) {

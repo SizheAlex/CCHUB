@@ -1441,7 +1441,7 @@ final class SettingsBoard {
             icon.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
             titleView.setLayoutParams(LauncherScreen.params(left + 88, top + 32, width - 120, 46));
             titleView.setText(title);
-            paintFocus(focused, true);
+            paintFocus(focused, true, true);
         }
 
         void bindLink(String title, String value, boolean focused, boolean enabled) {
@@ -1453,7 +1453,7 @@ final class SettingsBoard {
                 valueView.setText(value);
             }
             chevron.setVisibility(enabled ? View.VISIBLE : View.GONE);
-            paintFocus(focused, enabled);
+            paintFocus(focused, enabled, true);
         }
 
         void bindWifi(WifiBook.NetworkItem item, boolean focused, boolean connecting) {
@@ -1485,7 +1485,7 @@ final class SettingsBoard {
                 int tagRight = enterable ? 72 : 28;
                 valueView.setLayoutParams(LauncherScreen.params(left + width - tagRight - 80, top + 32, 80, 46));
             }
-            paintFocus(focused, true);
+            paintFocus(focused, true, true);
         }
 
         void setFade(float alpha) {
@@ -1510,7 +1510,7 @@ final class SettingsBoard {
             toggle.setVisibility(View.VISIBLE);
             toggle.setOn(on);
             toggle.setFocusedLook(focused);
-            paintFocus(focused, true);
+            paintFocus(focused, true, true);
         }
 
         void bindValue(String title, String value, boolean focused, boolean editable) {
@@ -1519,12 +1519,13 @@ final class SettingsBoard {
             titleView.setText(title);
             valueView.setVisibility(View.VISIBLE);
             valueView.setText(value);
-            paintFocus(focused, editable);
+            paintFocus(focused, editable, true);
         }
 
         void bindSource(int index, String key, boolean focused, boolean held) {
             hideExtras();
             icon.setVisibility(View.VISIBLE);
+            icon.clearColorFilter();
             titleView.setLayoutParams(LauncherScreen.params(left + 140, top + 32, width - 200, 46));
             titleView.setText((index + 1) + "   " + WatchSourceOrder.titleOf(screen.getContext(), key));
             DoubanArt.WatchSource stub = WatchSourceOrder.stubOf(screen.getContext(), key);
@@ -1536,7 +1537,7 @@ final class SettingsBoard {
                     }
                 }
             }));
-            paintFocus(focused, true);
+            paintFocus(focused, true, false);
             if (held) {
                 plate.setScaleX(1.02f);
                 plate.setScaleY(1.02f);
@@ -1551,7 +1552,7 @@ final class SettingsBoard {
             }
         }
 
-        private void paintFocus(boolean focused, boolean enabled) {
+        private void paintFocus(boolean focused, boolean enabled, boolean tintIcon) {
             this.focused = focused;
             plate.setAlpha(enabled ? 1f : 0.45f);
             titleView.setAlpha(enabled ? 1f : 0.45f);
@@ -1562,7 +1563,11 @@ final class SettingsBoard {
             titleView.setTextColor(ink);
             valueView.setTextColor(focused ? Color.WHITE : HINT);
             subView.setTextColor(focused ? 0xE6FFFFFF : HINT);
-            icon.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
+            if (tintIcon) {
+                icon.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
+            } else {
+                icon.clearColorFilter();
+            }
         }
 
         private void hideExtras() {

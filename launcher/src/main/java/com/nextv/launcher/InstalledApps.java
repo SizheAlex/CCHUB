@@ -14,24 +14,22 @@ import android.graphics.drawable.Drawable;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Launchable apps on this device. Leanback activities win over a plain launcher
  * activity in the same package, because those are the ones that ship a banner.
  * <p>
- * 规则对齐 SystemPanel {@code ApiConfig} / {@code AppCatalogPolicy}：
- * 非系统应用 + {@code cn.inextv.systempanel}；屏蔽 {@link #HIDDEN_PACKAGE_PREFIX}，
- * 白名单 / 置顶包例外。
+ * 系统应用和应用商店安装的应用都显示；屏蔽 {@link #HIDDEN_PACKAGE_PREFIX}，
+ * 白名单 / 置顶包例外。安装的应用排在前面并按打开次数排序，系统应用永远在后面。
  */
 final class InstalledApps {
     private static final int BANNER_MAX_WIDTH = 720;
     private static final String PREF = "app_open_count";
-
-    /** 唯一允许露出的系统设置入口。 */
-    private static final String KEEP_SYSTEM = "cn.inextv.systempanel";
 
     /** 与 SystemPanel ApiConfig.HIDDEN_PACKAGE_PREFIX 保持一致。 */
     private static final String HIDDEN_PACKAGE_PREFIX = "com.kinhank.";
@@ -55,6 +53,7 @@ final class InstalledApps {
         collect(packages, Intent.CATEGORY_LAUNCHER, self, chosen);
 
         ArrayList<LauncherContent.Card> cards = new ArrayList<>();
+        HashSet<String> system = new HashSet<>();
         int banners = 0;
         int tinted = 0;
         for (ResolveInfo info : chosen.values()) {
@@ -86,10 +85,13 @@ final class InstalledApps {
                 className = info.activityInfo.packageName + className;
             }
             String component = new ComponentName(info.activityInfo.packageName, className).flattenToString();
+            if (systemApp(info.activityInfo.applicationInfo)) {
+                system.add(info.activityInfo.packageName);
+            }
             cards.add(new LauncherContent.Card(title, null, false, artwork, wide, plate, null,
                     null, null, null, null, null, null, null, null, component));
         }
-        sortByOpens(context, cards);
+        sortByOpens(context, cards, system);
         Notice.info(Notice.SHELL, "apps=" + cards.size() + " banners=" + banners + " tinted=" + tinted);
         if (cards.isEmpty()) {
             return new LauncherContent.Card[]{new LauncherContent.Card(Text.of(context, R.string.apps_empty), null, false)};
@@ -113,21 +115,44 @@ final class InstalledApps {
         return prefs(context).getInt(packageName, 0);
     }
 
-    /** 打开次数多的在前；次数相同仍按中文名。 */
+    /** 安装的应用在前，并按打开次数排序；系统应用永远在后面。次数相同仍按中文名。 */
     static void sortByOpens(Context context, List<LauncherContent.Card> cards) {
+        sortByOpens(context, cards, null);
+    }
+
+    static void sortByOpens(Context context, List<LauncherContent.Card> cards, Set<String> system) {
         if (cards == null || cards.size() < 2) {
             return;
         }
         final Collator collator = Collator.getInstance(Locale.CHINA);
         Collections.sort(cards, (left, right) -> {
-            int byCount = Integer.compare(openCount(context, packageOf(right)), openCount(context, packageOf(left)));
-            if (byCount != 0) {
-                return byCount;
+            boolean leftSystem = systemApp(system, left);
+            boolean rightSystem = systemApp(system, right);
+            if (leftSystem != rightSystem) {
+                return leftSystem ? 1 : -1;
+            }
+            if (!leftSystem) {
+                int byCount = Integer.compare(openCount(context, packageOf(right)), openCount(context, packageOf(left)));
+                if (byCount != 0) {
+                    return byCount;
+                }
             }
             String leftTitle = left == null || left.title == null ? "" : left.title;
             String rightTitle = right == null || right.title == null ? "" : right.title;
             return collator.compare(leftTitle, rightTitle);
         });
+    }
+
+    static boolean systemApp(ApplicationInfo app) {
+        if (app == null) {
+            return false;
+        }
+        return (app.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                || (app.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+    }
+
+    private static boolean systemApp(Set<String> system, LauncherContent.Card card) {
+        return system != null && system.contains(packageOf(card));
     }
 
     static String packageOf(LauncherContent.Card card) {
@@ -170,8 +195,8 @@ final class InstalledApps {
     }
 
     /**
-     * 强制可见包（置顶桌面 / ApiConfig 白名单）优先；
-     * 再按隐藏前缀过滤；其余只收非系统应用和 SystemPanel。
+     * 强制可见包（置顶桌面 / 白名单）优先；
+     * 再按隐藏前缀过滤；其余系统应用和用户应用都显示。
      */
     private static boolean include(ApplicationInfo app) {
         String pkg = app.packageName;
@@ -181,10 +206,7 @@ final class InstalledApps {
         if (HIDDEN_PACKAGE_PREFIX.length() > 0 && pkg.startsWith(HIDDEN_PACKAGE_PREFIX)) {
             return false;
         }
-        if ((app.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
-            return true;
-        }
-        return KEEP_SYSTEM.equals(pkg);
+        return true;
     }
 
     private static boolean forceVisible(String pkg) {

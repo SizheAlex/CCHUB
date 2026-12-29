@@ -157,9 +157,6 @@ final class PlaybackController {
         // 用户手动选了线路，就不再让后台探测的结果覆盖这次选择。
         cancelProbe();
         if (screen.confirmPlay()) {
-            if (screen.takeStar()) {
-                return;
-            }
             if (screen.takeListOpened()) {
                 long position = screen.playPosition();
                 if (position > 0L) {
@@ -220,7 +217,6 @@ final class PlaybackController {
     private void chooseForDock(PlaySession s) {
         boolean consumed = screen.confirmPlay();
         boolean play = screen.takePlayRequest();
-        screen.takeStar();
         screen.takeListOpened();
         screen.takeSourceSwitch();
         if (consumed && !play) {

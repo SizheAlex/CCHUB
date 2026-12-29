@@ -102,8 +102,8 @@ final class QuickPanel {
 
     private String backgroundKind() {
         String key = HomeBackdrop.videoKey(screen.getContext());
-        if (key.startsWith("pixabay:")) {
-            return Text.of(screen.getContext(), R.string.background_pixabay);
+        if (key.startsWith("legacy:") || key.startsWith("pixabay:")) {
+            return Text.of(screen.getContext(), R.string.background_legacy);
         }
         return Text.of(screen.getContext(), R.string.background_apple);
     }

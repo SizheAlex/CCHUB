@@ -10,14 +10,11 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Arrays;
 
 /**
- * 四个本地存储类与设备状态的纯逻辑：Starred / QuarkShelf 走 JsonFile（临时目录），
- * SourceConfig / QuarkAccount 走内存 SharedPreferences（FakeContext）。
+ * SourceConfig / QuarkAccount 走内存 SharedPreferences（FakeContext），
+ * 以及 DeviceStatus / LineGroup 的纯逻辑。
  */
 public class StorageTest {
     @Rule
@@ -28,87 +25,6 @@ public class StorageTest {
     @Before
     public void setUp() throws Exception {
         context = new FakeContext(folder.newFolder("files"));
-    }
-
-    // ---- Starred ----
-
-    @Test
-    public void starred_rememberDedupesByKey() {
-        assertTrue(Starred.remember(context, "片", "A", LineGroup.DIRECT, "线A", "f", 0, "http://a"));
-        assertFalse("同一地址不重复记", Starred.remember(context, "片", "A", LineGroup.DIRECT, "线A", "f", 0, "http://a"));
-        assertTrue("换一集就是新的一条", Starred.remember(context, "片", "A", LineGroup.DIRECT, "线A", "f", 1, "http://a2"));
-        assertEquals(2, Starred.list(context, "片").length);
-    }
-
-    @Test
-    public void starred_listFiltersByFilmAndEmptyMeansAll() {
-        Starred.remember(context, "甲", "A", LineGroup.DIRECT, "线A", "f", 0, "http://a");
-        Starred.remember(context, "乙", "B", LineGroup.QUARK, "线B", "f", 0, "http://b");
-        assertEquals(1, Starred.list(context, "甲").length);
-        assertEquals("http://b", Starred.list(context, "乙")[0].url);
-        assertEquals(2, Starred.list(context, "").length);
-        assertEquals(2, Starred.list(context, null).length);
-    }
-
-    @Test
-    public void starred_rejectsEntryWithoutLineOrUrl() {
-        assertFalse(Starred.remember(context, "片", "A", LineGroup.DIRECT, "", "f", 0, ""));
-        assertFalse(Starred.remember(null, "片", "A", LineGroup.DIRECT, "线", "f", 0, "u"));
-        assertEquals(0, Starred.list(context, "片").length);
-    }
-
-    @Test
-    public void starred_survivesCorruptFileWithoutLosingNewEntry() throws Exception {
-        File file = new File(context.getFilesDir(), "starred.json");
-        Files.write(file.toPath(), "{not json".getBytes(StandardCharsets.UTF_8));
-        assertTrue(Starred.remember(context, "片", "A", LineGroup.DIRECT, "线", "f", 0, "http://a"));
-        assertEquals(1, Starred.list(context, "片").length);
-        assertTrue("坏文件被挪走而不是覆盖", new File(context.getFilesDir(), "starred.json.corrupt").isFile()
-                || file.isFile());
-    }
-
-    // ---- QuarkShelf ----
-
-    @Test
-    public void quarkShelf_rememberUpdatesByFidAndKeepsSize() {
-        QuarkShelf.remember(context, "片", "a.mp4", "fid1", 100L);
-        QuarkShelf.remember(context, "片", "a.mp4", "fid1", 0L);
-        QuarkShelf.FileItem[] items = QuarkShelf.list(context, "片");
-        assertEquals(1, items.length);
-        assertEquals("size 为 0 时保留旧值", 100L, items[0].size);
-        QuarkShelf.remember(context, "片", "a.mp4", "fid1", 200L);
-        assertEquals(200L, QuarkShelf.list(context, "片")[0].size);
-    }
-
-    @Test
-    public void quarkShelf_sameFilmAndNameReplacesFid() {
-        QuarkShelf.remember(context, "片", "a.mp4", "fid1", 1L);
-        QuarkShelf.remember(context, "片", "a.mp4", "fid2", 1L);
-        QuarkShelf.FileItem[] items = QuarkShelf.list(context, "片");
-        assertEquals(1, items.length);
-        assertEquals("fid2", items[0].fid);
-    }
-
-    @Test
-    public void quarkShelf_ignoresMissingFidAndNamesUnnamed() {
-        QuarkShelf.remember(context, "片", "a.mp4", "", 1L);
-        QuarkShelf.remember(context, "片", "a.mp4", null, 1L);
-        assertEquals(0, QuarkShelf.list(context, "片").length);
-        QuarkShelf.remember(context, "片", "", "fid1", 1L);
-        String unnamed = context.getResources().getString(R.string.disk_unnamed_file);
-        assertEquals(unnamed, QuarkShelf.list(context, "片")[0].name);
-    }
-
-    @Test
-    public void quarkShelf_labelAppendsSizeUnlessNameHasOne() {
-        assertEquals("a.mp4  1.5GB", QuarkShelf.label(context,
-                new QuarkShelf.FileItem("片", "a.mp4", "f", 1536L * 1024L * 1024L)));
-        assertEquals("a 2GB.mp4", QuarkShelf.label(context,
-                new QuarkShelf.FileItem("片", "a 2GB.mp4", "f", 1L)));
-        assertEquals("a.mp4", QuarkShelf.label(context, new QuarkShelf.FileItem("片", "a.mp4", "f", 0L)));
-        assertEquals("512KB", QuarkShelf.sizeText(512L * 1024L));
-        assertEquals("3MB", QuarkShelf.sizeText(3L * 1024L * 1024L));
-        assertEquals("7B", QuarkShelf.sizeText(7L));
     }
 
     // ---- SourceConfig ----

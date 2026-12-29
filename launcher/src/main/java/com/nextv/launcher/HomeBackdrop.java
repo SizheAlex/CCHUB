@@ -56,11 +56,15 @@ final class HomeBackdrop {
             return "";
         }
         String key = prefs(context).getString(VIDEO_KEY, "");
+        if (key.startsWith("pixabay:")) {
+            key = "legacy:" + key.substring("pixabay:".length());
+            prefs(context).edit().putString(VIDEO_KEY, key).commit();
+        }
         if (key.length() > 0) {
             return key;
         }
         int id = prefs(context).getInt(VIDEO_ID, 0);
-        return id == 0 ? "" : "pixabay:" + id;
+        return id == 0 ? "" : "legacy:" + id;
     }
 
     /** 背景实际要播的视频：不是视频模式时为 null。 */
@@ -100,7 +104,7 @@ final class HomeBackdrop {
         Tasks.io("backdrop-default", new Runnable() {
             @Override
             public void run() {
-                boolean ok = PixabayVideos.download(DEFAULT_URL, DEFAULT_SIZE, target, null);
+                boolean ok = BackdropDownload.download(DEFAULT_URL, DEFAULT_SIZE, target, null);
                 ensuring = false;
                 if (!ok) {
                     Notice.warn(Notice.ART, "default backdrop download failed");

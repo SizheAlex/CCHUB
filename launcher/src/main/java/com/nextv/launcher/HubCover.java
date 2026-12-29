@@ -13,31 +13,29 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 
 /**
- * 影视仓首页三张入口卡的封面：16:9 的渐变底，正中一枚奶白色的立体图标，带柔和投影。
+ * 影视仓首页入口卡的封面：16:9 的渐变底，正中一枚奶白色的立体图标，带柔和投影。
  */
 final class HubCover {
     static final int SEARCH = 0;
     static final int MANAGE = 1;
-    static final int CATALOG = 2;
     private static final int WIDTH = 640;
     private static final int HEIGHT = 360;
     /** 立体图标按 640×360 画好后整体缩到这个比例，绕画面中心缩。 */
     private static final float ICON_SCALE = 0.64f;
     private static final int CREAM_TOP = 0xFFFFFBF5;
     private static final int CREAM_BOTTOM = 0xFFEADFD0;
-    private static final Bitmap[] CACHE = new Bitmap[3];
+    private static final Bitmap[] CACHE = new Bitmap[2];
 
     private HubCover() {
     }
 
     static Drawable drawable(Context context, int kind) {
-        if (context == null || kind < SEARCH || kind > CATALOG) {
+        if (context == null || kind < SEARCH || kind > MANAGE) {
             return null;
         }
         synchronized (CACHE) {
             if (CACHE[kind] == null || CACHE[kind].isRecycled()) {
-                CACHE[kind] = kind == SEARCH ? composeSearch()
-                        : kind == MANAGE ? composeManage() : composeCatalog();
+                CACHE[kind] = kind == SEARCH ? composeSearch() : composeManage();
             }
             return new BitmapDrawable(context.getResources(), CACHE[kind]);
         }
@@ -129,46 +127,6 @@ final class HubCover {
         Paint rim = creamStroke(stroke, top, bottom);
         rim.setStrokeJoin(Paint.Join.ROUND);
         canvas.drawPath(body, rim);
-        canvas.restore();
-        return out;
-    }
-
-    /** 豆瓣绿底上一块屏幕：圆角方框里一个播放三角。 */
-    private static Bitmap composeCatalog() {
-        Bitmap out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(out);
-        paintGround(canvas, new int[]{0xFF74CF7E, 0xFF43B05C, 0xFF2A8A47});
-        canvas.save();
-        canvas.scale(ICON_SCALE, ICON_SCALE, WIDTH / 2f, HEIGHT / 2f);
-
-        float stroke = 30f;
-        RectF screen = new RectF(200f, 78f, 440f, 274f);
-        float radius = 40f;
-        Path play = new Path();
-        play.moveTo(294f, 130f);
-        play.lineTo(294f, 222f);
-        play.lineTo(374f, 176f);
-        play.close();
-
-        Paint shadow = shadowPaint(0x6A145A28);
-        shadow.setStrokeWidth(stroke);
-        canvas.drawRoundRect(screen, radius, radius, shadow);
-        shadow.setStyle(Paint.Style.FILL_AND_STROKE);
-        shadow.setStrokeWidth(16f);
-        shadow.setStrokeJoin(Paint.Join.ROUND);
-        canvas.drawPath(play, shadow);
-
-        Paint glass = new Paint(Paint.ANTI_ALIAS_FLAG);
-        glass.setShader(new LinearGradient(0f, screen.top, 0f, screen.bottom,
-                0x40F0FFF0, 0x14F0FFF0, Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(screen, radius, radius, glass);
-
-        Paint fill = creamStroke(16f, screen.top, screen.bottom);
-        fill.setStyle(Paint.Style.FILL_AND_STROKE);
-        fill.setStrokeJoin(Paint.Join.ROUND);
-        canvas.drawPath(play, fill);
-        Paint rim = creamStroke(stroke, screen.top - stroke, screen.bottom + stroke);
-        canvas.drawRoundRect(screen, radius, radius, rim);
         canvas.restore();
         return out;
     }

@@ -147,11 +147,6 @@ final class StubPlayScreen implements PlayScreen {
     }
 
     @Override
-    public boolean takeStar() {
-        return false;
-    }
-
-    @Override
     public boolean takePlayRequest() {
         return false;
     }
